@@ -1,0 +1,39 @@
+# Gradle & Kotlin
+.gradle/
+.kotlin/
+**/build/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Local configuration & IDE
+local.properties
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Signing & Secrets (NEVER commit)
+keystore.properties
+release-signing/
+*.jks
+*.keystore
+*.p12
+*.pfx
+.env
+.env.*
+
+# Build artifacts & logs
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.log
+hs_err_pid*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,175 @@
+# 长大教务 · YangtzeU EAMS
+
+<p align="center">
+  <strong>专为长江大学教务系统（深信服 aTrust + 树维 EAMS）打造的轻量、离线优先原生 Android 客户端</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Platform-Android%208.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Target%20SDK-36%20(Android%2016)-4285F4" alt="Target SDK 36" />
+  <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
+  <img src="https://img.shields.io/badge/Version-0.6.0-orange" alt="Version 0.6.0" />
+</p>
+
+---
+
+## 项目简介
+
+**长大教务（YangtzeU EAMS）** 采用 **Kotlin + Jetpack Compose** 原生开发，结合 **Material 3（支持 Android 12+ 动态取色）** 与简洁圆角卡片设计，针对长江大学校园网 / 深信服 aTrust 与老版树维教务系统做了深度适配。
+
+- **应用包名**：`com.zccc.yu.jwc`
+- **当前版本**：`0.6.0`（`versionCode = 25`）
+- **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
+- **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
+- **安装包下载**：[中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases)
+- **项目介绍页**：[docs/index.html](docs/index.html)（可直接部署至 GitHub Pages 或个人站点）
+
+---
+
+## 核心特性
+
+### 1. aTrust 单点免密登录（完整保留安全校验）
+- **原样走学校统一身份认证**：支持账号密码、图形验证码、微信扫码及 aTrust 短信二次验证，不跳过、不绕过任何官方安全校验。
+- **单点直达教务系统**：通过统一认证门户后自动走 `/eams/localLogin.action` 单点通道直达教务首页，无需重复输入教务独立密码。
+- **原生备用登录卡片**：若单点跳转偶发落回老版教务独立登录页，自动以原生 Material 3 表单接管（支持同源图形验证码显示与刷新），并可选通过 **Android Keystore（AES-GCM）** 加密记住教务密码。
+
+### 2. 离线优先，夜间停服也能查课表
+- **启动零网络请求**：打开 App 秒开本地离线缓存，不在启动时全量抓取接口，既省电又避免触发教务系统「请不要过快点击」风控。
+- **夜间友好**：即使在 23:00 后教务服务器关闭或处于无网环境，课表、成绩、考试安排仍可随时离线查看；需要更新时前往 **「我的 → 刷新缓存数据」** 按安全间隔手动同步。
+
+### 3. 贴合长江大学的 5 大节课表
+- **1:1 对齐 5 大节网格**：内置长江大学默认作息时间并支持全部自定义修改：
+  - 第 1 大节：`08:00 - 09:35`
+  - 第 2 大节：`10:05 - 11:40`
+  - 第 3 大节：`14:00 - 15:35`
+  - 第 4 大节：`16:05 - 17:40`
+  - 第 5 大节：`19:00 - 20:35`
+- **精准教学周管理**：通过日历选择器指定本学期第一周（自动对齐至周一），精确显示每日公历日期与当前教学周；支持左右滑屏切周、一键回到本周、课程列表与详情弹窗。
+
+### 4. 早晚自习智能排期
+- **灵活开关与自定义**：早自习默认 `07:20 - 07:55`（周一至周五），晚自习默认 `19:00 - 21:00`（周日、周一至周四），时间、生效星期与教室均可自定义。
+- **智能教室规则**：
+  - **早自习**：默认开启「**早八有课时自动沿用早八教室**」，其余早八无课日走默认教室，也支持按星期单独覆盖。
+  - **晚自习**：支持统一默认教室与按星期单独覆盖；**当晚间有正式课程时自动隐藏晚自习，以正式课程为准**。
+
+### 5. 法定节假日与调休调课
+- **年度节假日库在线同步**：接入开源中国法定节假日数据库（`NateScarlet/holiday-cn`，多节点 CDN 自动回退），按年离线缓存。
+- **自动放假与调休换课**：
+  - 法定放假日自动在表头标注（如 `国庆·休`），开启「法定节假日自动放假」后自动隐藏当天课程与自习，通知保持安静。
+  - 自动列出法定调休补班日（如 `国庆·班`），支持指定按某具体日期或某星期几的课表上课，并可手动添加校运会停课等临时安排。
+  - 放假与调课规则对**课表网格、早晚自习与状态栏动态通知**全链路同步生效。
+
+### 6. 上课与考试实时动态通知（类灵动岛）
+- **实用提醒时机**：课前 **20 分钟**、考前 **60 分钟** 自动提醒（考试优先级高于课程与自习）；支持「**上课后自动隐藏**」开关。
+- **胶囊优先显示地点**：赶往教学楼或考场时抬头即见教室与座位信息。
+- **多系统适配与平滑回落**：
+  - **Android 16（API 36）**：采用官方 **Live Updates**（`POST_PROMOTED_NOTIFICATIONS` + `Notification.ProgressStyle` + `setShortCriticalText`），在 ColorOS 16 / 澎湃 OS 3 / OriginOS 6 等系统上原生映射为状态栏实时胶囊。
+  - **重要权限提醒**：需在系统设置中手动为「长大教务」开启 **“实时更新”** 类权限（各系统常见叫法：**流体云 / 原子胶囊 / 原子岛 / 焦点通知 / 实时更新**），否则仅显示普通通知而不会在顶部状态栏弹出实时胶囊；可在 App 内 **「设置 → 上课与考试动态通知 → 去系统设置开启“实时更新”胶囊权限」** 一键跳转。
+  - **Android 15 及以下 / 未白名单机型**：附带标准焦点通知扩展参数，并自动平滑回落为 Android 原生实时进度常驻通知。
+
+### 7. 成绩、考试、学籍与内置网页版教务
+- **成绩查询**：支持按学期查看与全部历史成绩（含必修汇总与学分加权绩点），点击卡片展开完整明细。
+- **考试安排**：自动读取考试批次，突出展示考试时间、考场地点与座位号。
+- **学籍与培养计划**：展示学籍详情与计划完成概览。
+- **内置完整网页版教务**：共享同一套登录态，可直接办理选课、量化评教、站内消息等原生未覆盖功能；通过请求头代理剥离 Android WebView 默认附带的 `X-Requested-With` 头，解决老版树维系统在 WebView 中白屏或缺失菜单的问题。
+
+---
+
+## 隐私与安全
+
+- **零第三方后端**：除用户主动同步开源法定节假日 JSON（`NateScarlet/holiday-cn`）外，App 仅与长江大学官方域名直接通信，不经过任何第三方中转或统计服务器。
+- **本地加密存储**：aTrust / 统一身份认证密码从不保存；教务备用密码仅在用户主动开启「记住教务密码」时，使用 **Android Keystore（AES-GCM）** 加密存储于本机私有目录。
+- **脱敏诊断日志**：导出日志仅记录请求状态与网页报错，不包含学籍、联系方式等个人缓存正文。
+
+---
+
+## 项目结构
+
+```text
+yangtzeu-eams-app/
+├── app/
+│   ├── build.gradle.kts
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   └── java/com/zichen/yueams/
+│       │       ├── App.kt                     # 应用入口与核心依赖初始化
+│       │       ├── data/                      # 数据模型、本地缓存、节假日与作息配置
+│       │       ├── net/                       # OkHttp / WebView Cookie 同步与教务请求
+│       │       ├── notify/                    # 课前/考前实时动态通知（Live Updates）
+│       │       ├── parse/                     # 树维 EAMS HTML/JSON 解析器
+│       │       └── ui/                        # Jetpack Compose 页面与 Material 3 主题
+│       └── test/                              # 单元测试（课表配置、节假日调度、解析与通知）
+├── docs/
+│   ├── index.html                             # 项目开源介绍页（含实机展示，可用于 GitHub Pages）
+│   ├── download.html                          # 下载中转页（自动跳转至中国移动云盘分享页）
+│   └── images/                                # 实机展示截图资源
+├── build.gradle.kts
+├── settings.gradle.kts
+└── .gitignore
+```
+
+---
+
+## 技术栈
+
+| 类别 | 组件 / 版本 |
+| :--- | :--- |
+| 开发语言 | Kotlin `2.2.20` |
+| UI 框架 | Jetpack Compose（BOM `2025.08.00`）+ Material 3 |
+| 网络请求 | OkHttp `4.12.0` |
+| HTML 解析 | Jsoup `1.21.1` |
+| 异步协程 | `kotlinx-coroutines-android` `1.10.2` |
+| 构建工具 | Android Gradle Plugin `8.13.1` / Gradle `8.14` / JDK 17 |
+
+---
+
+## 本地构建与签名
+
+### 环境要求
+- **JDK 17**
+- **Android SDK**：`compileSdk = 36`，`minSdk = 26`，`targetSdk = 36`
+- **Gradle**：内置 Gradle Wrapper，无需额外安装
+
+### 常用命令
+
+```powershell
+# 运行单元测试
+.\gradlew.bat testDebugUnitTest
+
+# 打包 Debug APK
+.\gradlew.bat assembleDebug
+
+# 打包 Release APK（开启 R8 代码压缩与资源优化）
+.\gradlew.bat assembleRelease
+```
+
+### 正式签名配置（V1 + V2 + V3）
+
+如需使用正式密钥签名，请在项目根目录新建 `keystore.properties`（已在 `.gitignore` 中忽略，**切勿提交到仓库**）：
+
+```properties
+storeFile=release-signing/yu-jwc-release.jks
+storePassword=你的密钥库密码
+keyAlias=yu_jwc_release
+keyPassword=你的密钥密码
+```
+
+未配置 `keystore.properties` 时，`assembleRelease` 会自动回落为本机 `debug` 签名，方便本地开发与二次构建。
+
+---
+
+## 贡献指南
+
+欢迎通过 Issue 或 Pull Request 参与改进：
+
+1. Fork 本仓库并创建特性分支（如 `feat/xxx` 或 `fix/xxx`）。
+2. 提交修改前请运行 `.\gradlew.bat testDebugUnitTest` 确保单元测试通过。
+3. 切勿提交 `keystore.properties`、`release-signing/`、`local.properties` 或任何个人学籍/课表抓包数据。
+
+---
+
+## 免责声明
+
+本项目为非官方第三方开源客户端，与长江大学及上海树维公司无任何隶属关系，仅供本校学生个人学习与日常查询课表使用。请严格遵守学校网络与信息安全相关规定，切勿高频刷接口或用于任何违规用途。

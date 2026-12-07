@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>长大教务 · YangtzeU EAMS — 长江大学轻量离线原生教务客户端</title>
+  <meta name="description" content="专为长江大学教务系统（深信服 aTrust + 树维 EAMS）打造的轻量、离线优先原生 Android 客户端，基于 Kotlin + Jetpack Compose 与 Material 3 构建。" />
+  <style>
+    :root {
+      --bg: #f6f8fc;
+      --surface: #ffffff;
+      --surface-soft: #eef3fb;
+      --text: #18202c;
+      --text-muted: #5a6578;
+      --primary: #1a66ff;
+      --primary-hover: #1352d4;
+      --primary-soft: rgba(26, 102, 255, 0.1);
+      --accent: #0ea5a4;
+      --warn-bg: #fff7ed;
+      --warn-border: #fdba74;
+      --warn-text: #9a3412;
+      --border: rgba(24, 32, 44, 0.08);
+      --shadow: 0 14px 36px rgba(20, 35, 68, 0.09);
+      --radius: 20px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-soft: #1f2733;
+        --text: #eef2f8;
+        --text-muted: #9aa6b8;
+        --primary: #5b9bff;
+        --primary-hover: #79adff;
+        --primary-soft: rgba(91, 155, 255, 0.14);
+        --accent: #2dd4bf;
+        --warn-bg: rgba(251, 146, 60, 0.12);
+        --warn-border: rgba(251, 146, 60, 0.35);
+        --warn-text: #fdba74;
+        --border: rgba(255, 255, 255, 0.09);
+        --shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: min(1140px, 92vw);
+      margin: 0 auto;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 84%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.04rem;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 800;
+      box-shadow: 0 6px 16px rgba(26, 102, 255, 0.25);
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 0.92rem;
+      color: var(--text-muted);
+    }
+
+    .nav-links a:hover {
+      color: var(--primary);
+    }
+
+    .nav-gh {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+      font-weight: 600;
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .nav-gh:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 48px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 44px;
+      align-items: center;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 0.84rem;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 4vw, 3.05rem);
+      line-height: 1.18;
+      letter-spacing: -0.025em;
+      margin-bottom: 18px;
+    }
+
+    .hero p.lead {
+      font-size: 1.04rem;
+      color: var(--text-muted);
+      margin-bottom: 26px;
+      max-width: 56ch;
+    }
+
+    .cta-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 0.94rem;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      transform: translateY(-1px);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 10px 24px rgba(26, 102, 255, 0.28);
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .meta-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    /* Hero Real Device Frame */
+    .hero-device {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      max-width: 340px;
+      margin: 0 auto;
+    }
+
+    .device-screen {
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #f5f6fa;
+    }
+
+    .device-screen img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .device-caption {
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-top: 10px;
+    }
+
+    /* Sections */
+    section {
+      padding: 44px 0;
+    }
+
+    .section-head {
+      margin-bottom: 26px;
+    }
+
+    .section-head h2 {
+      font-size: 1.65rem;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+
+    .section-head p {
+      color: var(--text-muted);
+      font-size: 0.97rem;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.03);
+    }
+
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      margin-bottom: 14px;
+      font-size: 1.02rem;
+    }
+
+    .card h3 {
+      font-size: 1.06rem;
+      margin-bottom: 8px;
+    }
+
+    .card p {
+      font-size: 0.92rem;
+      color: var(--text-muted);
+    }
+
+    /* Showcase Grid */
+    .showcase-grid {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: 22px;
+      align-items: start;
+    }
+
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
+    }
+
+    .shot-img-wrap {
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+    }
+
+    .shot-img-wrap img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .shot-meta {
+      margin-top: 12px;
+    }
+
+    .shot-meta h3 {
+      font-size: 1rem;
+      margin-bottom: 4px;
+    }
+
+    .shot-meta p {
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    .shot-stack {
+      display: grid;
+      gap: 18px;
+    }
+
+    /* Permission Reminder Callout */
+    .notice-box {
+      margin-top: 24px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+    }
+
+    .notice-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--warn-text);
+      margin-bottom: 10px;
+    }
+
+    .notice-desc {
+      font-size: 0.93rem;
+      margin-bottom: 14px;
+      color: var(--text);
+    }
+
+    .vendor-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .vendor-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 0.88rem;
+    }
+
+    .vendor-item strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--text);
+    }
+
+    .vendor-item span {
+      color: var(--text-muted);
+    }
+
+    /* Download Section */
+    .download-panel {
+      background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, var(--surface)), var(--surface));
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 30px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      box-shadow: var(--shadow);
+    }
+
+    .download-panel h2 {
+      font-size: 1.5rem;
+      margin-bottom: 8px;
+    }
+
+    .download-panel p {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      max-width: 58ch;
+    }
+
+    /* Tech & Spec */
+    .spec-list {
+      list-style: none;
+      display: grid;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .spec-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.92rem;
+    }
+
+    .spec-list li:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .spec-list span.label {
+      color: var(--text-muted);
+    }
+
+    .spec-list code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      background: var(--surface-soft);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    /* Footer & Beian */
+    footer {
+      margin-top: 48px;
+      padding: 32px 0 40px;
+      border-top: 1px solid var(--border);
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+    }
+
+    .footer-note {
+      margin-bottom: 12px;
+    }
+
+    .beian {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 16px;
+      font-size: 0.84rem;
+      color: var(--text-muted);
+    }
+
+    .beian a {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: color 0.15s ease;
+    }
+
+    .beian a:hover {
+      color: var(--primary);
+    }
+
+    .beian img {
+      display: block;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 920px) {
+      .hero,
+      .showcase-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        padding-top: 40px;
+      }
+
+      .grid-3,
+      .grid-2,
+      .vendor-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .nav-links {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <span class="brand-badge">长</span>
+        <span>长大教务 · YangtzeU EAMS</span>
+      </a>
+      <div class="nav-right">
+        <nav class="nav-links">
+          <a href="#showcase">实机展示</a>
+          <a href="#features">核心特性</a>
+          <a href="#permission-guide">胶囊权限</a>
+          <a href="#download">下载与发布</a>
+        </nav>
+        <a class="nav-gh" href="https://github.com/qazedc-abcd/yangtzeu-eams-app" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          GitHub 主页
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <div class="pill">Kotlin + Jetpack Compose · Material 3 · 开源免费</div>
+        <h1>专为长江大学打造的<br />轻量离线原生教务客户端</h1>
+        <p class="lead">
+          深度适配深信服 aTrust 单点登录与树维 EAMS 教务系统。启动零网络请求、夜间服务器关闭也能秒查课表，支持 5 大节作息、早晚自习规则、法定节假日调休与 Android 16 实时动态通知胶囊。
+        </p>
+        <div class="cta-group">
+          <a class="btn btn-primary" href="https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug" target="_blank" rel="noopener noreferrer">
+            立即下载 APK（云盘分享）
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases" target="_blank" rel="noopener noreferrer">
+            GitHub Releases
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app" target="_blank" rel="noopener noreferrer">
+            GitHub 项目主页
+          </a>
+        </div>
+        <div class="meta-tags">
+          <span>最新版本 <strong>v0.6.0</strong></span>
+          <span>系统要求 <strong>Android 8.0+ (API 26)</strong></span>
+          <span>动态胶囊适配 <strong>Android 16 (API 36)</strong></span>
+        </div>
+      </div>
+
+      <div class="hero-device">
+        <div class="device-screen">
+          <img src="images/demo-capsule.jpg" alt="状态栏实时胶囊实机截图：东12教301" loading="eager" />
+          <img src="images/demo-schedule.jpg" alt="长大教务 5 大节离线课表实机截图" loading="eager" />
+        </div>
+        <p class="device-caption">实机效果：顶部实时胶囊 + Material 3 5 大节课表</p>
+      </div>
+    </section>
+
+    <section id="showcase">
+      <div class="section-head">
+        <h2>实机效果展示</h2>
+        <p>真机运行截图：支持原生 5 大节课表、状态栏实时胶囊、下拉进度卡片与锁屏倒计时提醒</p>
+      </div>
+
+      <div class="showcase-grid">
+        <article class="shot-card">
+          <div class="shot-img-wrap">
+            <img src="images/demo-schedule.jpg" alt="长大教务主课表页面实机截图" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <h3>5 大节原生离线课表</h3>
+            <p>1:1 对齐长江大学 5 大节时间轴，自动标注本周与当日日期，秒开离线缓存，支持左右滑屏切周与课程详情查看。</p>
+          </div>
+        </article>
+
+        <div class="shot-stack">
+          <article class="shot-card">
+            <div class="shot-img-wrap">
+              <img src="images/demo-capsule.jpg" alt="状态栏实时胶囊（流体云/原子胶囊）实机截图" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <h3>状态栏实时胶囊（流体云 / 原子胶囊）</h3>
+              <p>课前 20 分钟或考前 60 分钟自动弹出，胶囊优先展示上课教室或考场座位（如 <code>东12教301</code>），赶课时抬头即见。</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <div class="shot-img-wrap">
+              <img src="images/demo-banner.jpg" alt="通知中心实时课程进度卡片实机截图" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <h3>下拉通知实时课程进度条</h3>
+              <p>直观展示当前课程名称、教室、时间段与实时下课剩余分钟数，进度条随课程进度自动推进。</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <div class="shot-img-wrap">
+              <img src="images/demo-lockscreen.jpg" alt="锁屏状态实时动态通知实机截图" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <h3>锁屏实时提醒卡片</h3>
+              <p>无需解锁手机即可查看下节课教室或正在进行的课程剩余时间，可按需开启「上课后自动隐藏」。</p>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div id="permission-guide" class="notice-box" role="note">
+        <div class="notice-title">重要提醒：如何开启状态栏「实时更新」胶囊权限</div>
+        <p class="notice-desc">
+          为了在顶部状态栏显示实机展示中的「实时胶囊」效果，除了授予普通通知权限外，<strong>还需要在手机系统设置中手动为「长大教务」打开“实时更新”类权限</strong>（不同手机品牌系统的名称略有不同）。你也可以在 App 内前往 <strong>「设置 → 上课与考试动态通知 → 去系统设置开启“实时更新”胶囊权限」</strong> 一键直达，并用「测试上课胶囊」按钮即时验证。
+        </p>
+        <div class="vendor-grid">
+          <div class="vendor-item">
+            <strong>OPPO / 一加 / 真我（ColorOS 16+）</strong>
+            <span>系统设置 → 通知与状态栏 / 应用管理 → 长大教务 → 开启「流体云 / 实时更新（Live Updates）」</span>
+          </div>
+          <div class="vendor-item">
+            <strong>vivo / iQOO（OriginOS 6+）</strong>
+            <span>系统设置 → 通知与状态栏 / 应用管理 → 长大教务 → 开启「原子胶囊 / 原子岛 / 实时更新」</span>
+          </div>
+          <div class="vendor-item">
+            <strong>小米 / Redmi（澎湃 OS 3+）</strong>
+            <span>系统设置 → 通知与控制中心 / 应用设置 → 长大教务 → 开启「焦点通知 / 实时更新」</span>
+          </div>
+          <div class="vendor-item">
+            <strong>原生 / 类原生 Android 16 及低版本说明</strong>
+            <span>Android 16 在「应用信息 → 通知」开启「实时更新」；Android 15 及以下机型会自动回落为系统原生实时进度常驻通知。</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="section-head">
+        <h2>核心特性</h2>
+        <p>围绕长江大学实际教学与校园网络环境打磨的 6 项核心能力</p>
+      </div>
+      <div class="grid-3">
+        <article class="card">
+          <div class="card-icon">01</div>
+          <h3>aTrust 单点免密直达</h3>
+          <p>完整保留学校统一身份认证与短信二次验证，通过 <code>/eams/localLogin.action</code> 单点直达教务；备用独立登录支持 Android Keystore（AES-GCM）本地加密保存密码。</p>
+        </article>
+        <article class="card">
+          <div class="card-icon">02</div>
+          <h3>离线优先与夜间友好</h3>
+          <p>启动零网络请求，不触发「请不要过快点击」风控；23:00 后教务系统关闭或断网时仍可随时查看已缓存的课表、成绩与考试安排。</p>
+        </article>
+        <article class="card">
+          <div class="card-icon">03</div>
+          <h3>1:1 对齐 5 大节课表</h3>
+          <p>内置长江大学标准 5 大节作息（08:00 至 20:35）并全部支持自定义；支持指定学期第一周自动对齐周一、左右滑屏切周与一键回本周。</p>
+        </article>
+        <article class="card">
+          <div class="card-icon">04</div>
+          <h3>早晚自习智能排期</h3>
+          <p>早自习支持「早八有课自动沿用早八教室」，晚自习在当晚有正式课程时自动隐藏；时间、生效星期与教室均可按天覆盖。</p>
+        </article>
+        <article class="card">
+          <div class="card-icon">05</div>
+          <h3>节假日与调休换课</h3>
+          <p>接入开源中国法定节假日库（<code>NateScarlet/holiday-cn</code>），自动标注放假与补班日，支持指定某天按指定日期或星期课表上课，全链路联动通知。</p>
+        </article>
+        <article class="card">
+          <div class="card-icon">06</div>
+          <h3>成绩、考试与内置网页教务</h3>
+          <p>支持学期/历史成绩与绩点查看、考场座位展示、学籍培养计划，以及剥离 <code>X-Requested-With</code> 头的完整网页版教务用于选课评教。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="download">
+      <div class="download-panel">
+        <div>
+          <h2>获取安装包与开源代码</h2>
+          <p>
+            推荐使用中国移动云盘高速下载最新 Release APK，或前往 GitHub Releases 查看版本更新日志，也可以前往 GitHub 主页查看全部源代码与自行构建。
+          </p>
+        </div>
+        <div class="cta-group" style="margin-bottom: 0;">
+          <a class="btn btn-primary" href="https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug" target="_blank" rel="noopener noreferrer">
+            跳转云盘下载 APK
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases" target="_blank" rel="noopener noreferrer">
+            GitHub Releases
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app" target="_blank" rel="noopener noreferrer">
+            GitHub 仓库
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section id="tech">
+      <div class="section-head">
+        <h2>隐私、安全与技术规格</h2>
+        <p>数据仅保存在你的设备本地，不经过任何第三方业务服务器</p>
+      </div>
+      <div class="grid-2">
+        <article class="card">
+          <h3>技术栈规格</h3>
+          <ul class="spec-list">
+            <li><span class="label">包名</span><code>com.zccc.yu.jwc</code></li>
+            <li><span class="label">开发语言</span><code>Kotlin 2.2.20</code></li>
+            <li><span class="label">UI 框架</span><code>Jetpack Compose + Material 3</code></li>
+            <li><span class="label">网络与解析</span><code>OkHttp 4.12.0 · Jsoup 1.21.1</code></li>
+            <li><span class="label">SDK 版本</span><code>minSdk 26 · targetSdk 36</code></li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>快速本地构建</h3>
+          <ul class="spec-list">
+            <li><span class="label">运行单元测试</span><code>.\gradlew.bat testDebugUnitTest</code></li>
+            <li><span class="label">打包 Debug</span><code>.\gradlew.bat assembleDebug</code></li>
+            <li><span class="label">打包 Release</span><code>.\gradlew.bat assembleRelease</code></li>
+            <li><span class="label">构建要求</span><code>JDK 17 · Android SDK 36</code></li>
+            <li><span class="label">零第三方后台</span><code>仅直连学校官方域名与节假日 CDN</code></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p class="footer-note">
+        长大教务（YangtzeU EAMS）为非官方开源客户端，仅供长江大学学生个人学习与日常查询课表使用。
+      </p>
+      <p class="beian">
+        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer nofollow">鄂ICP备2026016149号-1</a>
+        <a href="https://beian.mps.gov.cn/#/query/webSearch?code=42030402000182" target="_blank" rel="noopener noreferrer nofollow" class="mps"><img src="https://blog.zichenccc.cn/images/beian-mps.png" alt="公安备案图标" width="16" height="17" loading="lazy">鄂公安网备42030402000182号</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
