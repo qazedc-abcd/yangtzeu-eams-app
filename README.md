@@ -23,7 +23,7 @@
 - **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
 - **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
 - **安装包下载**：[中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases)
-- **项目介绍页**：[docs/index.html](docs/index.html)（可直接部署至 GitHub Pages 或个人站点）
+- **项目介绍页**：[https://qazedc-abcd.github.io/yangtzeu-eams-app/](https://qazedc-abcd.github.io/yangtzeu-eams-app/)
 
 ---
 
