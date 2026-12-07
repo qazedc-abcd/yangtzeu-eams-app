@@ -71,6 +71,22 @@ class Prefs(context: Context) {
     /** Epoch day of the Monday of teaching week 1, per semester. */
     fun termStart(semesterId: String): Long? = sp.getLong("start_$semesterId", Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }
     fun setTermStart(semesterId: String, epochDay: Long) = sp.edit().putLong("start_$semesterId", epochDay).apply()
+
+    /** User-selected exam batch per semester, shared between UI and LiveClassNotifier. */
+    fun selectedExamBatch(semesterId: String): String? = sp.getString("exambatch_sel_$semesterId", null)
+    fun setSelectedExamBatch(semesterId: String, batchId: String?) {
+        sp.edit().apply {
+            if (batchId.isNullOrBlank()) remove("exambatch_sel_$semesterId")
+            else putString("exambatch_sel_$semesterId", batchId)
+        }.apply()
+    }
+
+    /** Clears per-account selection pointers without wiping user schedule/holiday preferences. */
+    fun clearAccountState() {
+        val editor = sp.edit().remove("ids").remove("semesterId")
+        sp.all.keys.filter { it.startsWith("exambatch_sel_") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
 }
 
 /**

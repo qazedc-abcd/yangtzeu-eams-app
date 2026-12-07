@@ -7,10 +7,21 @@ object Eams {
     const val HOME = "$BASE/eams/home.action"
 
     const val ATRUST_HOST = "atrust.yangtzeu.edu.cn"
+    const val ATRUST_DOMAIN_SUFFIX = ".atrust.yangtzeu.edu.cn"
     const val ATRUST_PORTAL = "https://atrust.yangtzeu.edu.cn:4443/"
-    const val CAS_HOST_PREFIX = "cas-yangtzeu-edu-cn"
+    const val CAS_HOST = "cas-yangtzeu-edu-cn.atrust.yangtzeu.edu.cn"
     /** Direct CAS SSO entry for EAMS via aTrust (same target as the portal "教务系统" card). */
     const val CAS_JWC_SSO = "$BASE/eams/localLogin.action"
+
+    fun isTrustedAuthHost(host: String): Boolean {
+        val h = host.lowercase()
+        return h == ATRUST_HOST || h == CAS_HOST
+    }
+
+    fun isAllowedWebHost(host: String): Boolean {
+        val h = host.lowercase()
+        return h == ATRUST_HOST || h.endsWith(ATRUST_DOMAIN_SUFFIX) || h == "jwc3.yangtzeu.edu.cn"
+    }
 
     /** Standard desktop Chrome UA so Sangfor aTrust portal SPA renders reliably without mobile blank screen. */
     const val DESKTOP_UA =

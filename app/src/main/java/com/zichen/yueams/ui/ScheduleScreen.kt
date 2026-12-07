@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +59,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,7 +103,19 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val overrideMap = remember(overrides) { overrides.associateBy { it.date } }
     val data = state.data
     val maxWeek = (data?.maxWeek ?: 20).coerceIn(1, 30)
-    val current = vm.currentWeek()
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val now = LocalDate.now()
+                if (now != today) today = now
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val current = vm.currentWeek(today)
     val pager = rememberPagerState(initialPage = ((current ?: 1) - 1).coerceIn(0, maxWeek - 1)) { maxWeek }
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
@@ -109,8 +125,8 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     var detail by remember { mutableStateOf<CourseBlock?>(null) }
     var studyDetail by remember { mutableStateOf<StudyDetail?>(null) }
 
-    LaunchedEffect(termStart, maxWeek) {
-        vm.currentWeek()?.let { pager.scrollToPage((it - 1).coerceIn(0, maxWeek - 1)) }
+    LaunchedEffect(termStart, maxWeek, today) {
+        vm.currentWeek(today)?.let { pager.scrollToPage((it - 1).coerceIn(0, maxWeek - 1)) }
     }
 
     Scaffold(
@@ -160,7 +176,44 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 semesters?.semesters?.let { SemesterChip(it, semesterId) { id -> vm.selectSemester(id) } }
                 Spacer(Modifier.weight(1f))
-                if (termStart == null) TextButton(onClick = { setWeekDialog = true }) { Text("设置第 1 周") }
+                if (state.updatedAt > 0) {
+                    val stale = System.currentTimeMillis() - state.updatedAt > 14L * 24 * 3600 * 1000
+                    Text(
+                        text = if (stale) "缓存较旧 · ${formatTime(state.updatedAt)}" else "同步于 ${formatTime(state.updatedAt)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (stale) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (termStart == null) {
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(onClick = { setWeekDialog = true }) { Text("设置第 1 周") }
+                }
+            }
+            if (current != null && (current < 1 || current > maxWeek)) {
+                val hint = if (current < 1) {
+                    "当前日期在设置的第 1 周之前，如已开学请校准当前周次"
+                } else {
+                    "当前日期已超出本学期第 1–$maxWeek 周范围（第 $current 周），请检查学期或周次设置"
+                }
+                Card(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Row(
+                        Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            hint,
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        TextButton(onClick = { setWeekDialog = true }) { Text("校准周次") }
+                    }
+                }
             }
             LoadNotice(state) { vm.refreshCourse() }
 
@@ -191,6 +244,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     data = effectiveData,
                     config = config,
                     week = page + 1,
+                    today = today,
                     termStart = termStart,
                     showWeekend = showWeekendPref,
                     holidays = holidays,
@@ -242,6 +296,7 @@ private fun WeekGrid(
     data: CourseTableData,
     config: ScheduleConfig,
     week: Int,
+    today: LocalDate,
     termStart: Long?,
     showWeekend: Boolean,
     holidays: Map<String, HolidayDay>,
@@ -251,7 +306,6 @@ private fun WeekGrid(
     onClickStudy: (StudyDetail) -> Unit,
 ) {
     val allBlocks = remember(data) { data.blocks() }
-    val today = LocalDate.now()
     val monday = termStart?.let { LocalDate.ofEpochDay(it).plusWeeks((week - 1).toLong()) }
     val resolvedDays = remember(allBlocks, week, monday, termStart, holidays, overrides, autoSkipHoliday) {
         (0 until 7).map { d ->

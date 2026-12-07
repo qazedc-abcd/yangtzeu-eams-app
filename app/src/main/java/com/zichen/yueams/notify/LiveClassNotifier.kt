@@ -315,20 +315,112 @@ object LiveClassNotifier {
         return null
     }
 
+    /**
+     * Computes delay in milliseconds until the next relevant class/exam reminder boundary today,
+     * or until 00:05 tomorrow when no further sessions remain today.
+     */
+    fun computeNextTriggerDelayMs(
+        data: CourseTableData?,
+        config: ScheduleConfig,
+        currentWeek: Int?,
+        exams: TableData? = null,
+        termStartEpochDay: Long? = null,
+        holidays: Map<String, HolidayDay> = emptyMap(),
+        overrides: Map<String, DayOverride> = emptyMap(),
+        autoSkipHoliday: Boolean = true,
+        today: LocalDate = LocalDate.now(),
+        now: LocalTime = LocalTime.now(),
+    ): Long {
+        val nowMin = now.hour * 60 + now.minute
+        val candidates = mutableListOf<Int>()
+
+        // 1. Upcoming exam reminder boundaries (60 min before start, and start time)
+        if (exams != null && exams.rows.isNotEmpty()) {
+            val dateCol = exams.col("考试日期")
+            val timeCol = exams.col("考试安排", "考试时间")
+            val todayStr = today.toString()
+            val timeRegex = Regex("""(\d{1,2}[:：]\d{2})\s*[-~～至]\s*(\d{1,2}[:：]\d{2})""")
+            for (r in exams.rows) {
+                val combined = "${exams.cell(r, dateCol)} ${exams.cell(r, timeCol)}"
+                if (!combined.contains(todayStr)) continue
+                val m = timeRegex.find(combined) ?: continue
+                val sm = ScheduleConfig.normalizeTime(m.groupValues[1])?.let(ScheduleConfig::parseMinutes) ?: continue
+                val remindMin = (sm - PRE_EXAM_MINUTES).coerceAtLeast(0)
+                if (remindMin > nowMin) candidates += remindMin
+                if (sm > nowMin) candidates += sm
+            }
+        }
+
+        // 2. Upcoming class / study reminder boundaries (20 min before start, and start time)
+        val dayIndex = today.dayOfWeek.value - 1
+        val allBlocks = data?.blocks().orEmpty()
+        val effective = HolidayScheduler.resolveDay(
+            date = today,
+            week = currentWeek ?: 1,
+            dayIndex = dayIndex,
+            termStartEpochDay = termStartEpochDay,
+            allBlocks = if (currentWeek != null && currentWeek > 0) allBlocks else emptyList(),
+            holidays = holidays,
+            overrides = overrides,
+            autoSkipStatutoryHoliday = autoSkipHoliday,
+        )
+        if (!effective.isHolidayOff) {
+            for (b in effective.blocks) {
+                val sp = config.periods.getOrNull(b.startUnit) ?: continue
+                val sm = ScheduleConfig.parseMinutes(sp.start) ?: continue
+                val remindMin = (sm - PRE_CLASS_MINUTES).coerceAtLeast(0)
+                if (remindMin > nowMin) candidates += remindMin
+                if (sm > nowMin) candidates += sm
+            }
+            val studyDay = effective.effectiveStudyDay
+            if (studyDay != null && config.morningStudy.enabled && studyDay in config.morningStudy.days) {
+                ScheduleConfig.parseMinutes(config.morningStudy.start)?.let { sm ->
+                    val r = (sm - PRE_CLASS_MINUTES).coerceAtLeast(0)
+                    if (r > nowMin) candidates += r
+                }
+            }
+            if (studyDay != null && config.eveningStudy.enabled && studyDay in config.eveningStudy.days &&
+                !config.eveningConflictsWith(effective.blocks)
+            ) {
+                ScheduleConfig.parseMinutes(config.eveningStudy.start)?.let { sm ->
+                    val r = (sm - PRE_CLASS_MINUTES).coerceAtLeast(0)
+                    if (r > nowMin) candidates += r
+                }
+            }
+        }
+
+        val nextMin = candidates.minOrNull()
+        val deltaMinutes = if (nextMin != null) {
+            (nextMin - nowMin).coerceAtLeast(1)
+        } else {
+            // Wake up at 00:05 tomorrow to evaluate next day's classes/exams/holidays.
+            (24 * 60 - nowMin + 5).coerceAtLeast(5)
+        }
+        return deltaMinutes * 60_000L
+    }
+
     /** Refreshes the live notification from local offline cache; cancels it if no active/upcoming class or exam. */
     fun refreshFromCache(context: Context): Boolean {
         val app = context.applicationContext as? App ?: return false
         if (!app.prefs.liveNotifyEnabled || !hasNotificationPermission(context)) {
             cancel(context)
+            cancelSchedule(context)
             return false
         }
         val sid = app.prefs.semesterId
         val data = sid?.let { app.cache.get("course_$it") }?.let { runCatching { EamsParser.parseCourseTable(it) }.getOrNull() }
         val batches = sid?.let { app.cache.get("exambatch_$it") }?.let { runCatching { EamsParser.parseExamBatches(it) }.getOrNull() }
-        val batchId = batches?.firstOrNull { it.selected }?.id ?: batches?.firstOrNull()?.id
+        val userBatch = sid?.let { app.prefs.selectedExamBatch(it) }
+        val batchId = when {
+            userBatch != null && batches?.any { it.id == userBatch } == true -> userBatch
+            else -> batches?.firstOrNull { it.selected }?.id ?: batches?.firstOrNull()?.id
+        }
         val exams = batchId?.let { app.cache.get("exam_$it") }?.let { runCatching { EamsParser.parseExams(it) }.getOrNull() }
         val start = app.prefs.termStart(sid ?: "default")
         val week = start?.let { (Math.floorDiv(LocalDate.now().toEpochDay() - it, 7L) + 1).toInt() }
+        val holidays = app.holidays.loadAll()
+        val overrides = app.prefs.dayOverrides.associateBy { it.date }
+        val autoSkip = app.prefs.autoSkipHoliday
         val snap = computeSnapshot(
             data = data,
             config = app.prefs.scheduleConfig,
@@ -336,21 +428,31 @@ object LiveClassNotifier {
             exams = exams,
             hideDuringClass = app.prefs.hideDuringClass,
             termStartEpochDay = start,
-            holidays = app.holidays.loadAll(),
-            overrides = app.prefs.dayOverrides.associateBy { it.date },
-            autoSkipHoliday = app.prefs.autoSkipHoliday,
+            holidays = holidays,
+            overrides = overrides,
+            autoSkipHoliday = autoSkip,
         )
         if (snap == null) {
             cancel(context)
-            scheduleNextTick(context, delayMs = 15 * 60_000L)
+            val delayMs = computeNextTriggerDelayMs(
+                data = data,
+                config = app.prefs.scheduleConfig,
+                currentWeek = week,
+                exams = exams,
+                termStartEpochDay = start,
+                holidays = holidays,
+                overrides = overrides,
+                autoSkipHoliday = autoSkip,
+            )
+            scheduleNextTick(context, delayMs = delayMs)
             return false
         }
-        post(context, snap)
+        post(context, snap, timeoutMs = null)
         scheduleNextTick(context, delayMs = 60_000L)
         return true
     }
 
-    /** Sends a sample live notification so the user can test ColorOS / HyperOS / Android 16 capsule UI anytime. */
+    /** Sends a sample live notification (auto-dismisses after 45s) so the user can test capsule UI anytime. */
     fun postDemo(context: Context, isExam: Boolean = false): Boolean {
         if (!hasNotificationPermission(context)) return false
         val demo = if (isExam) {
@@ -383,7 +485,7 @@ object LiveClassNotifier {
                 isExam = false,
             )
         }
-        post(context, demo)
+        post(context, demo, timeoutMs = 45_000L)
         return true
     }
 
@@ -400,7 +502,14 @@ object LiveClassNotifier {
     private fun scheduleNextTick(context: Context, delayMs: Long) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val triggerAt = System.currentTimeMillis() + delayMs
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, alarmIntent(context))
+        val pi = alarmIntent(context)
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+        if (canExact) {
+            runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi) }
+                .onFailure { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi) }
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        }
     }
 
     private fun alarmIntent(context: Context): PendingIntent =
@@ -428,7 +537,7 @@ object LiveClassNotifier {
     }
 
     @SuppressLint("MissingPermission")
-    private fun post(context: Context, snap: LiveClassSnapshot) {
+    private fun post(context: Context, snap: LiveClassSnapshot, timeoutMs: Long? = null) {
         ensureChannel(context)
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         val openApp = PendingIntent.getActivity(
@@ -439,9 +548,9 @@ object LiveClassNotifier {
         )
 
         val notification = if (Build.VERSION.SDK_INT >= 36) {
-            buildAndroid16LiveUpdate(context, snap, openApp)
+            buildAndroid16LiveUpdate(context, snap, openApp, timeoutMs)
         } else {
-            buildFallbackDynamicNotification(context, snap, openApp)
+            buildFallbackDynamicNotification(context, snap, openApp, timeoutMs)
         }
 
         // Optional non-intrusive Xiaomi HyperOS focus extra: works if whitelisted, otherwise ignored cleanly.
@@ -457,6 +566,7 @@ object LiveClassNotifier {
         context: Context,
         snap: LiveClassSnapshot,
         contentIntent: PendingIntent,
+        timeoutMs: Long?,
     ): Notification {
         val accent = Color.parseColor(if (snap.isExam) "#D84315" else "#0F6CBD")
         val progressStyle = Notification.ProgressStyle()
@@ -474,6 +584,7 @@ object LiveClassNotifier {
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setStyle(progressStyle)
             .setShortCriticalText(snap.shortChipText)
+        if (timeoutMs != null) builder.setTimeoutAfter(timeoutMs)
 
         val n = builder.build()
         n.extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
@@ -484,6 +595,7 @@ object LiveClassNotifier {
         context: Context,
         snap: LiveClassSnapshot,
         contentIntent: PendingIntent,
+        timeoutMs: Long?,
     ): Notification = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_stat_class)
         .setContentTitle(snap.notificationTitle)
@@ -496,6 +608,7 @@ object LiveClassNotifier {
         .setCategory(NotificationCompat.CATEGORY_PROGRESS)
         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         .setProgress(100, snap.progressPercent, false)
+        .apply { if (timeoutMs != null) setTimeoutAfter(timeoutMs) }
         .build()
 
     /** Standard HyperOS param_v2 JSON; ignored by HyperOS when app is not on Xiaomi's enterprise whitelist. */

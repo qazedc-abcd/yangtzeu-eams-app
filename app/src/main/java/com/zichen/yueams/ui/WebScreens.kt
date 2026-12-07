@@ -103,13 +103,13 @@ private fun stepOf(url: String?): LoginStep {
     val path = uri.path.orEmpty()
     return when {
         // localLogin.action is an intermediate CAS SSO ticket exchange step; never close LoginScreen here!
-        host == Eams.HOST && path.contains("localLogin", ignoreCase = true) -> LoginStep.Loading
-        host == Eams.HOST && path.contains("login.action", ignoreCase = true) -> LoginStep.Eams
-        host == Eams.HOST && path.startsWith("/eams/") &&
+        host.equals(Eams.HOST, ignoreCase = true) && path.contains("localLogin", ignoreCase = true) -> LoginStep.Loading
+        host.equals(Eams.HOST, ignoreCase = true) && path.contains("login.action", ignoreCase = true) -> LoginStep.Eams
+        host.equals(Eams.HOST, ignoreCase = true) && path.startsWith("/eams/") &&
             !path.contains("login", ignoreCase = true) && !path.contains("logout", ignoreCase = true) -> LoginStep.Done
-        // Only treat the exact app_center route as logged-in portal; never interrupt SMS/MFA/bind routes.
-        host.startsWith(Eams.ATRUST_HOST) && raw.contains("app_center") -> LoginStep.Portal
-        host.startsWith(Eams.ATRUST_HOST) || host.startsWith(Eams.CAS_HOST_PREFIX) -> LoginStep.Unified
+        // Only treat the exact app_center route on exact aTrust host as logged-in portal.
+        host.equals(Eams.ATRUST_HOST, ignoreCase = true) && raw.contains("app_center") -> LoginStep.Portal
+        Eams.isTrustedAuthHost(host) -> LoginStep.Unified
         else -> LoginStep.Loading
     }
 }
@@ -209,7 +209,7 @@ fun WebView.setupForEams() {
     setBackgroundColor(android.graphics.Color.WHITE)
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
-    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     settings.useWideViewPort = true
     settings.loadWithOverviewMode = true
     settings.builtInZoomControls = true
@@ -246,8 +246,15 @@ private fun handleNewWindow(targetWebView: WebView, resultMsg: Message?): Boolea
             private fun forward(url: String?): Boolean {
                 if (url.isNullOrBlank() || url == "about:blank") return false
                 val targetUrl = rewriteJwcDirectToAtrust(url) ?: url
-                RequestLog.record("WebView popup -> $targetUrl")
-                targetWebView.loadUrl(targetUrl)
+                val parsed = Uri.parse(targetUrl)
+                val schemeOk = parsed.scheme.equals("https", ignoreCase = true)
+                val hostOk = Eams.isAllowedWebHost(parsed.host.orEmpty())
+                if (schemeOk && hostOk) {
+                    RequestLog.record("WebView popup -> ${RequestLog.sanitizeUrl(targetUrl)}")
+                    targetWebView.loadUrl(targetUrl)
+                } else {
+                    RequestLog.record("WebView popup blocked -> ${RequestLog.sanitizeUrl(targetUrl)}")
+                }
                 stopLoading()
                 destroy()
                 return true
@@ -297,7 +304,7 @@ fun LoginScreen(canCancel: Boolean, onCancel: () -> Unit, onLoggedIn: () -> Unit
                 override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean =
                     handleNewWindow(view, resultMsg)
                 override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
-                    Log.d("YuEams", "JS[${msg.messageLevel()}] ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})")
+                    Log.d("YuEams", "JS[${msg.messageLevel()}] ${msg.message()} (${RequestLog.sanitizeUrl(msg.sourceId())}:${msg.lineNumber()})")
                     if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                         RequestLog.record("WebView JS error: ${msg.message()}")
                     }
@@ -307,17 +314,17 @@ fun LoginScreen(canCancel: Boolean, onCancel: () -> Unit, onLoggedIn: () -> Unit
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val raw = request.url?.toString()
-                    Log.d("YuEams", "override: $raw")
+                    Log.d("YuEams", "override: ${RequestLog.sanitizeUrl(raw)}")
                     val rewritten = rewriteJwcDirectToAtrust(raw)
                     if (rewritten != null) {
-                        RequestLog.record("Rewrite HTTP jwc3 -> $rewritten")
+                        RequestLog.record("Rewrite HTTP jwc3 -> ${RequestLog.sanitizeUrl(rewritten)}")
                         view.loadUrl(rewritten)
                         return true
                     }
                     return false
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                    Log.d("YuEams", "pageStarted: $url")
+                    Log.d("YuEams", "pageStarted: ${RequestLog.sanitizeUrl(url)}")
                     netError = null
                     val next = stepOf(url)
                     if (next != step) {
@@ -341,11 +348,11 @@ fun LoginScreen(canCancel: Boolean, onCancel: () -> Unit, onLoggedIn: () -> Unit
                 }
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
-                    Log.d("YuEams", "historyUpdate: $url")
+                    Log.d("YuEams", "historyUpdate: ${RequestLog.sanitizeUrl(url)}")
                     maybeJumpFromPortal(view, url)
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
-                    Log.d("YuEams", "pageFinished: $url title=${view.title}")
+                    Log.d("YuEams", "pageFinished: ${RequestLog.sanitizeUrl(url)} title=${view.title}")
                     maybeJumpFromPortal(view, url)
                     when (step) {
                         LoginStep.Eams -> {
@@ -375,26 +382,27 @@ fun LoginScreen(canCancel: Boolean, onCancel: () -> Unit, onLoggedIn: () -> Unit
                             finished = true
                             submitting = false
                             CookieManager.getInstance().flush()
-                            RequestLog.record("WebView login completed at $url")
+                            RequestLog.record("WebView login completed at ${RequestLog.sanitizeUrl(url)}")
                             onLoggedIn()
                         }
                         else -> Unit
                     }
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    Log.e("YuEams", "webError main=${request.isForMainFrame} code=${error.errorCode} desc=${error.description} url=${request.url}")
+                    val safeUrl = RequestLog.sanitizeUrl(request.url?.toString())
+                    Log.e("YuEams", "webError main=${request.isForMainFrame} code=${error.errorCode} desc=${error.description} url=$safeUrl")
                     if (request.isForMainFrame) {
                         submitting = false
                         val desc = error.description?.toString().orEmpty()
-                        RequestLog.record("WebView error ${error.errorCode}: $desc (${request.url})")
+                        RequestLog.record("WebView error ${error.errorCode}: $desc ($safeUrl)")
                         netError = "无法连接到教务系统（$desc）。若当前处于夜间（如 23:00 后）服务器封闭时段，可先返回离线查看课表。"
                     }
                 }
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                    Log.e("YuEams", "httpError main=${request.isForMainFrame} status=${errorResponse.statusCode} url=${request.url}")
+                    Log.e("YuEams", "httpError main=${request.isForMainFrame} status=${errorResponse.statusCode} url=${RequestLog.sanitizeUrl(request.url?.toString())}")
                 }
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-                    Log.e("YuEams", "sslError primary=${error.primaryError} url=${error.url}")
+                    Log.e("YuEams", "sslError primary=${error.primaryError} url=${RequestLog.sanitizeUrl(error.url)}")
                     super.onReceivedSslError(view, handler, error)
                 }
             }
@@ -432,9 +440,10 @@ fun LoginScreen(canCancel: Boolean, onCancel: () -> Unit, onLoggedIn: () -> Unit
         webView.evaluateJavascript(submitEamsLoginJs(u, p, c)) { raw ->
             val res = raw?.trim('"').orEmpty()
             RequestLog.record("EAMS native submit -> $res")
-            if (res == "nopw" || res == "nobtn" || res.startsWith("err:")) {
+            val succeeded = res.startsWith("clicked:") || res == "checkLogin" || res == "submitted"
+            if (!succeeded) {
                 submitting = false
-                eamsError = "自动提交未找到表单，可尝试刷新或切到原网页"
+                eamsError = "自动提交未找到表单（$res），可尝试刷新或切到原网页"
             }
         }
     }
@@ -788,7 +797,7 @@ private fun proxyPortalRequest(request: WebResourceRequest): WebResourceResponse
                 }
                 val bytes = resp.body?.bytes() ?: ByteArray(0)
                 if (!resp.isSuccessful) {
-                    RequestLog.record("PortalProxy HTTP ${resp.code} ($currentUrl)")
+                    RequestLog.record("PortalProxy HTTP ${resp.code} (${RequestLog.sanitizeUrl(currentUrl)})")
                 }
                 val mime = mimeForUrl(currentUrl, resp.header("Content-Type"))
                 val encoding = if (mime.startsWith("text/") || mime == "application/javascript") "UTF-8" else null
@@ -797,7 +806,7 @@ private fun proxyPortalRequest(request: WebResourceRequest): WebResourceResponse
         }
         null
     }.onFailure {
-        RequestLog.record("PortalProxy err ${it.javaClass.simpleName}: ${it.message} ($currentUrl)")
+        RequestLog.record("PortalProxy err ${it.javaClass.simpleName}: ${it.message} (${RequestLog.sanitizeUrl(currentUrl)})")
     }.getOrNull()
 }
 
@@ -830,7 +839,7 @@ fun PortalScreen(onClose: () -> Unit) {
                     val raw = request.url?.toString()
                     val rewritten = rewriteJwcDirectToAtrust(raw)
                     if (rewritten != null) {
-                        RequestLog.record("Portal rewrite -> $rewritten")
+                        RequestLog.record("Portal rewrite -> ${RequestLog.sanitizeUrl(rewritten)}")
                         view.loadUrl(rewritten)
                         return true
                     }
@@ -839,23 +848,23 @@ fun PortalScreen(onClose: () -> Unit) {
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
                     val u = url.orEmpty()
-                    if (u.contains(Eams.ATRUST_HOST) && u.contains("app_center")) {
+                    if (Uri.parse(u).host.equals(Eams.ATRUST_HOST, ignoreCase = true) && u.contains("app_center")) {
                         view.postDelayed({ view.loadUrl(Eams.CAS_JWC_SSO) }, 600)
                     }
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
                     view.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { title = it }
                     val u = url.orEmpty()
-                    if (u.contains(Eams.ATRUST_HOST) && u.contains("app_center")) {
+                    if (Uri.parse(u).host.equals(Eams.ATRUST_HOST, ignoreCase = true) && u.contains("app_center")) {
                         view.postDelayed({ view.loadUrl(Eams.CAS_JWC_SSO) }, 600)
                     }
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    RequestLog.record("Portal webError main=${request.isForMainFrame} ${error.description} (${request.url})")
+                    RequestLog.record("Portal webError main=${request.isForMainFrame} ${error.description} (${RequestLog.sanitizeUrl(request.url?.toString())})")
                 }
                 override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
                     if (errorResponse.statusCode >= 400) {
-                        RequestLog.record("Portal httpError ${errorResponse.statusCode} (${request.url})")
+                        RequestLog.record("Portal httpError ${errorResponse.statusCode} (${RequestLog.sanitizeUrl(request.url?.toString())})")
                     }
                 }
             }

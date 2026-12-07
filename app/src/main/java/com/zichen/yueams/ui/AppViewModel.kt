@@ -19,12 +19,14 @@ import com.zichen.yueams.net.Eams
 import com.zichen.yueams.net.SessionExpiredException
 import com.zichen.yueams.notify.LiveClassNotifier
 import com.zichen.yueams.parse.EamsParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -142,16 +144,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelLogin() { _needLogin.value = false }
 
+    private fun resetAccountMemoryState() {
+        course.value = Load()
+        grades.value = Load()
+        history.value = Load()
+        examBatches.value = Load()
+        exams.value = Load()
+        profile.value = Load()
+        plan.value = Load()
+        _selectedBatch.value = null
+        _semesters.value = null
+        _semesterId.value = null
+    }
+
+    /** Isolates previous account's offline files & in-memory data when switching accounts. */
+    private fun clearPreviousAccountData() {
+        cache.clear()
+        prefs.clearAccountState()
+        resetAccountMemoryState()
+        if (prefs.liveNotifyEnabled) LiveClassNotifier.cancel(app)
+    }
+
     fun logout() {
         viewModelScope.launch {
+            // Cancel and await any running sync so it cannot write stale data back after logout.
+            val running = syncJob
+            syncJob = null
+            running?.cancel()
+            running?.join()
+            _syncMessage.value = null
+
             runCatching { client.get(Eams.LOGOUT, ajax = false) }
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
-            cache.clear()
-            prefs.studentIds = null
-            course.value = Load(); grades.value = Load(); history.value = Load()
-            examBatches.value = Load(); exams.value = Load(); profile.value = Load(); plan.value = Load()
-            _semesters.value = null
+            clearPreviousAccountData()
             _sessionExpired.value = false
         }
     }
@@ -162,16 +188,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun handle(e: Throwable): String {
+        if (e is CancellationException) throw e
         if (e is SessionExpiredException) _sessionExpired.value = true
         return e.message ?: e.javaClass.simpleName
     }
 
     // ------------------------------------------------------------------ sync (explicit only)
 
-    private suspend fun ensureMeta(): Boolean {
+    private suspend fun ensureMeta() {
         val entry = client.get(Eams.COURSE_ENTRY)
-        cache.put(KEY_COURSE_ENTRY, entry)
-        EamsParser.parseIds(entry)?.let { prefs.studentIds = it }
+        val newIds = EamsParser.parseIds(entry)
+            ?: throw IOException("未能从教务系统解析学生课表参数（ids），原有缓存已保留")
         val defaultId = EamsParser.parseDefaultSemesterId(entry)
         val sem = client.post(
             Eams.DATA_QUERY,
@@ -182,14 +209,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 "empty" to "false",
             )
         )
-        cache.put(KEY_SEMESTERS, sem)
         val list = EamsParser.parseSemesters(sem)
+        if (list.semesters.isEmpty()) {
+            throw IOException("未能解析学期列表，原有缓存已保留")
+        }
+
+        // Account switch isolation: if student ids changed, purge previous account's cache & state first!
+        val prevIds = prefs.studentIds
+        if (prevIds != null && prevIds != newIds) {
+            RequestLog.record("Detected account switch, purging previous account cache")
+            clearPreviousAccountData()
+        }
+
+        // Write cache only after parsing & validation succeed.
+        cache.put(KEY_COURSE_ENTRY, entry)
+        cache.put(KEY_SEMESTERS, sem)
+        prefs.studentIds = newIds
         _semesters.value = list
         if (_semesterId.value == null || list.semesters.none { it.id == _semesterId.value }) {
             setSemesterInternal(defaultId ?: list.currentId ?: list.semesters.lastOrNull()?.id)
         }
+        if (_semesterId.value == null) {
+            throw IOException("当前学期为空，请稍后重试")
+        }
         _sessionExpired.value = false
-        return true
     }
 
     /** Lightweight sync after login or when refreshing timetable. */
@@ -199,11 +242,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             course.update { it.copy(loading = true, error = null) }
             try {
                 ensureMeta()
+                loadCourse()
             } catch (e: Throwable) {
                 course.update { it.copy(loading = false, error = handle(e)) }
-                return@launch
+            } finally {
+                course.update { if (it.loading) it.copy(loading = false) else it }
+                if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
             }
-            loadCourse()
         }
     }
 
@@ -222,11 +267,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 loadExamBatches()
                 _syncMessage.value = "正在同步 (5/5)：学籍与培养计划…"
                 loadProfile()
-                _syncMessage.value = null
             } catch (e: Throwable) {
                 val msg = handle(e)
                 course.update { it.copy(loading = false, error = msg) }
+            } finally {
                 _syncMessage.value = null
+                course.update { if (it.loading) it.copy(loading = false) else it }
+                if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
             }
         }
     }
@@ -252,13 +299,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         state: MutableStateFlow<Load<T>>,
         key: String,
         fetch: suspend () -> String,
+        validateRaw: (String) -> Boolean = { it.isNotBlank() },
         parse: (String) -> T,
     ) {
         state.update { it.copy(loading = true, error = null) }
         try {
             val raw = fetch()
+            if (!validateRaw(raw)) {
+                throw IOException("教务返回内容格式异常，已保留原有缓存")
+            }
+            val parsed = parse(raw)
+            // Persist only after validation & parsing succeed so corrupt HTML never overwrites valid cache.
             cache.put(key, raw)
-            state.value = Load(parse(raw), updatedAt = System.currentTimeMillis())
+            state.value = Load(parsed, updatedAt = System.currentTimeMillis())
         } catch (e: Throwable) {
             val msg = handle(e)
             val cached = cache.get(key)?.let { runCatching { parse(it) }.getOrNull() }
@@ -284,7 +337,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         fromCache(course, "course_$sid", EamsParser::parseCourseTable)
         fromCache(grades, "grades_$sid", EamsParser::parseGrades)
         fromCache(examBatches, "exambatch_$sid", EamsParser::parseExamBatches)
-        val batch = examBatches.value.data?.let { pickBatch(it) }
+        val batch = examBatches.value.data?.let { pickBatch(sid, it) }
         _selectedBatch.value = batch
         if (batch != null) fromCache(exams, "exam_$batch", EamsParser::parseExams) else exams.value = Load()
     }
@@ -296,29 +349,41 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             syncCoreCourseOnly()
         } else {
             loadCourse()
+            if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
         }
     }
 
     private suspend fun loadCourse() {
-        val sid = _semesterId.value ?: return
+        val sid = _semesterId.value ?: run {
+            course.update { it.copy(loading = false, error = "未选定学期，请重新同步") }
+            return
+        }
         val ids = prefs.studentIds
         if (ids == null) {
             course.update { it.copy(loading = false, error = "尚未同步学生课表参数，请先登录教务系统") }
             return
         }
-        load(course, "course_$sid", {
-            client.post(
-                Eams.COURSE_TABLE,
-                mapOf(
-                    "ignoreHead" to "1",
-                    "setting.kind" to "std",
-                    "startWeek" to "",
-                    "project.id" to "1",
-                    "semester.id" to sid,
-                    "ids" to ids,
+        load(
+            state = course,
+            key = "course_$sid",
+            fetch = {
+                client.post(
+                    Eams.COURSE_TABLE,
+                    mapOf(
+                        "ignoreHead" to "1",
+                        "setting.kind" to "std",
+                        "startWeek" to "",
+                        "project.id" to "1",
+                        "semester.id" to sid,
+                        "ids" to ids,
+                    )
                 )
-            )
-        }, EamsParser::parseCourseTable)
+            },
+            validateRaw = { raw ->
+                raw.contains("manualArrangeCourseTable") || raw.contains("CourseTable") || raw.contains("TaskActivity")
+            },
+            parse = EamsParser::parseCourseTable,
+        )
     }
 
     fun refreshGrades() = viewModelScope.launch {
@@ -331,16 +396,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadGrades() {
-        val sid = _semesterId.value ?: return
-        load(grades, "grades_$sid", {
-            client.get(Eams.GRADE_SEARCH, mapOf("semesterId" to sid, "projectType" to ""))
-        }, EamsParser::parseGrades)
+        val sid = _semesterId.value ?: run {
+            grades.update { it.copy(loading = false, error = "未选定学期") }
+            return
+        }
+        load(
+            state = grades,
+            key = "grades_$sid",
+            fetch = { client.get(Eams.GRADE_SEARCH, mapOf("semesterId" to sid, "projectType" to "")) },
+            validateRaw = { it.contains("gridtable") || it.contains("课程名称") },
+            parse = EamsParser::parseGrades,
+        )
     }
 
     fun refreshHistory() = viewModelScope.launch {
-        load(history, KEY_HISTORY, {
-            client.post(Eams.GRADE_HISTORY, emptyMap(), query = mapOf("projectType" to "MAJOR"), ajax = false)
-        }, EamsParser::parseGradeHistory)
+        load(
+            state = history,
+            key = KEY_HISTORY,
+            fetch = { client.post(Eams.GRADE_HISTORY, emptyMap(), query = mapOf("projectType" to "MAJOR"), ajax = false) },
+            validateRaw = { it.contains("gridtable") || it.contains("成绩列表") },
+            parse = EamsParser::parseGradeHistory,
+        )
     }
 
     fun refreshExams() = viewModelScope.launch {
@@ -350,19 +426,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         loadExamBatches()
+        if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
     }
 
     private suspend fun loadExamBatches() {
-        val sid = _semesterId.value ?: return
-        load(examBatches, "exambatch_$sid", {
-            client.post(Eams.EXAM_ENTRY, mapOf("project.id" to "1", "semester.id" to sid))
-        }, EamsParser::parseExamBatches)
-        val batch = examBatches.value.data?.let { pickBatch(it) }
+        val sid = _semesterId.value ?: run {
+            examBatches.update { it.copy(loading = false, error = "未选定学期") }
+            return
+        }
+        load(
+            state = examBatches,
+            key = "exambatch_$sid",
+            fetch = { client.post(Eams.EXAM_ENTRY, mapOf("project.id" to "1", "semester.id" to sid)) },
+            validateRaw = { it.contains("examBatch") || it.contains("考试批次") },
+            parse = EamsParser::parseExamBatches,
+        )
+        val batch = examBatches.value.data?.let { pickBatch(sid, it) }
         _selectedBatch.value = batch
         if (batch != null) loadExams(batch) else exams.value = Load(null)
     }
 
-    private fun pickBatch(list: List<ExamBatch>): String? {
+    private fun pickBatch(sid: String, list: List<ExamBatch>): String? {
+        val persisted = prefs.selectedExamBatch(sid)
+        if (persisted != null && list.any { it.id == persisted }) return persisted
         val cur = _selectedBatch.value
         if (cur != null && list.any { it.id == cur }) return cur
         return (list.firstOrNull { it.selected } ?: list.firstOrNull())?.id
@@ -370,30 +456,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectBatch(id: String) {
         _selectedBatch.value = id
+        _semesterId.value?.let { prefs.setSelectedExamBatch(it, id) }
         fromCache(exams, "exam_$id", EamsParser::parseExams)
         if (cache.get("exam_$id") == null) {
-            viewModelScope.launch { loadExams(id) }
+            viewModelScope.launch {
+                loadExams(id)
+                if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
+            }
+        } else if (prefs.liveNotifyEnabled) {
+            LiveClassNotifier.refreshFromCache(app)
         }
     }
 
     private suspend fun loadExams(batch: String) {
-        load(exams, "exam_$batch", {
-            client.get(Eams.EXAM_TABLE, mapOf("examBatch.id" to batch))
-        }, EamsParser::parseExams)
+        load(
+            state = exams,
+            key = "exam_$batch",
+            fetch = { client.get(Eams.EXAM_TABLE, mapOf("examBatch.id" to batch)) },
+            validateRaw = { it.contains("gridtable") || it.contains("考试") },
+            parse = EamsParser::parseExams,
+        )
     }
 
     fun refreshProfile() = viewModelScope.launch { loadProfile() }
 
     private suspend fun loadProfile() {
-        load(profile, KEY_PROFILE, { client.get(Eams.STD_DETAIL) }) { EamsParser.parseKeyValues(it) }
-        load(plan, KEY_PLAN, { client.get(Eams.PLAN_COMPL) }) { EamsParser.parseKeyValues(it, "table.infoTable") }
+        load(
+            state = profile,
+            key = KEY_PROFILE,
+            fetch = { client.get(Eams.STD_DETAIL) },
+            validateRaw = { it.contains("studentInfoTb") || it.contains("学籍信息") },
+            parse = { EamsParser.parseKeyValues(it) },
+        )
+        load(
+            state = plan,
+            key = KEY_PLAN,
+            fetch = { client.get(Eams.PLAN_COMPL) },
+            validateRaw = { it.contains("infoTable") || it.contains("计划完成情况") },
+            parse = { EamsParser.parseKeyValues(it, "table.infoTable") },
+        )
     }
 
     // ------------------------------------------------------------------ weeks & schedule config
 
-    fun currentWeek(): Int? {
+    fun currentWeek(today: LocalDate = LocalDate.now()): Int? {
         val start = _termStart.value ?: return null
-        val days = LocalDate.now().toEpochDay() - start
+        val days = today.toEpochDay() - start
         return (Math.floorDiv(days, 7L) + 1).toInt()
     }
 
@@ -409,6 +517,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val key = _semesterId.value ?: DEFAULT_TERM_KEY
         prefs.setTermStart(key, monday)
         _termStart.value = monday
+        if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
     }
 
     fun setShowWeekend(show: Boolean) {
@@ -468,22 +577,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _holidaySyncing.value = true
             _holidaySyncMessage.value = null
-            val curYear = LocalDate.now().year
-            val (updated, err) = app.holidays.syncYears(listOf(curYear, curYear + 1))
-            _holidays.value = app.holidays.loadAll()
-            _holidayYears.value = app.holidays.cachedYears()
-            _holidaySyncMessage.value = if (updated.isNotEmpty()) {
-                "已同步 ${updated.joinToString("、")} 年法定节假日数据"
-            } else {
-                err ?: "节假日同步失败，请稍后重试"
+            try {
+                val curYear = LocalDate.now().year
+                val (updated, err) = app.holidays.syncYears(listOf(curYear, curYear + 1))
+                _holidays.value = app.holidays.loadAll()
+                _holidayYears.value = app.holidays.cachedYears()
+                _holidaySyncMessage.value = if (updated.isNotEmpty()) {
+                    "已同步 ${updated.joinToString("、")} 年法定节假日数据"
+                } else {
+                    err ?: "节假日同步失败，请稍后重试"
+                }
+            } finally {
+                _holidaySyncing.value = false
+                if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
             }
-            _holidaySyncing.value = false
-            if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
         }
     }
 
     fun debugDump(): String = buildString {
-        appendLine("长大教务 诊断日志（已不含个人缓存正文）")
+        appendLine("长大教务 诊断日志（已不含个人缓存正文，URL 参数已脱敏）")
         appendLine("semesterId=${_semesterId.value}, hasIds=${prefs.studentIds != null}, cachedFiles=${cache.exportAll().keys.sorted().joinToString(",")}")
         appendLine("\n===== 最近网络与网页日志 =====")
         appendLine(RequestLog.dump())

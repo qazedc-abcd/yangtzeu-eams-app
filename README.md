@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Target%20SDK-36%20(Android%2016)-4285F4" alt="Target SDK 36" />
   <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
-  <img src="https://img.shields.io/badge/Version-0.6.0-orange" alt="Version 0.6.0" />
+  <img src="https://img.shields.io/badge/Version-0.7.0-orange" alt="Version 0.7.0" />
 </p>
 
 ---
@@ -19,7 +19,7 @@
 **长大教务（YangtzeU EAMS）** 采用 **Kotlin + Jetpack Compose** 原生开发，结合 **Material 3（支持 Android 12+ 动态取色）** 与简洁圆角卡片设计，针对长江大学校园网 / 深信服 aTrust 与老版树维教务系统做了深度适配。
 
 - **应用包名**：`com.zccc.yu.jwc`
-- **当前版本**：`0.6.0`（`versionCode = 25`）
+- **当前版本**：`0.7.0`（`versionCode = 26`）
 - **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
 - **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
 - **安装包下载**：[中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases)
@@ -35,8 +35,8 @@
 - **原生备用登录卡片**：若单点跳转偶发落回老版教务独立登录页，自动以原生 Material 3 表单接管（支持同源图形验证码显示与刷新），并可选通过 **Android Keystore（AES-GCM）** 加密记住教务密码。
 
 ### 2. 离线优先，夜间停服也能查课表
-- **启动零网络请求**：打开 App 秒开本地离线缓存，不在启动时全量抓取接口，既省电又避免触发教务系统「请不要过快点击」风控。
-- **夜间友好**：即使在 23:00 后教务服务器关闭或处于无网环境，课表、成绩、考试安排仍可随时离线查看；需要更新时前往 **「我的 → 刷新缓存数据」** 按安全间隔手动同步。
+- **离线优先与新鲜度提示**：打开 App 秒开本地离线缓存，课表页常驻显示上次同步时间（缓存超过 14 天自动提醒）；解析异常时不会覆盖已有的有效离线缓存，避免误清空课表。
+- **夜间友好与跨日刷新**：即使在 23:00 后教务服务器关闭或处于无网环境，课表、成绩、考试安排仍可随时离线查看；跨日回到前台时自动刷新“今日”高亮与当前教学周，并在日期超出本学期周次范围时提示校准。
 
 ### 3. 贴合长江大学的 5 大节课表
 - **1:1 对齐 5 大节网格**：内置长江大学默认作息时间并支持全部自定义修改：
@@ -61,7 +61,7 @@
   - 放假与调课规则对**课表网格、早晚自习与状态栏动态通知**全链路同步生效。
 
 ### 6. 上课与考试实时动态通知（类灵动岛）
-- **实用提醒时机**：课前 **20 分钟**、考前 **60 分钟** 自动提醒（考试优先级高于课程与自习）；支持「**上课后自动隐藏**」开关。
+- **实用提醒时机与精准调度**：课前 **20 分钟**、考前 **60 分钟** 按下一节课程/考试时间点精准触发提醒（考试优先级高于课程与自习，且与界面所选考试批次保持同步）；支持「**上课后自动隐藏**」开关，并在设备重启、应用更新或系统时间变更后自动恢复调度。
 - **胶囊优先显示地点**：赶往教学楼或考场时抬头即见教室与座位信息。
 - **多系统适配与平滑回落**：
   - **Android 16（API 36）**：采用官方 **Live Updates**（`POST_PROMOTED_NOTIFICATIONS` + `Notification.ProgressStyle` + `setShortCriticalText`），在 ColorOS 16 / 澎湃 OS 3 / OriginOS 6 等系统上原生映射为状态栏实时胶囊。
@@ -79,8 +79,8 @@
 ## 隐私与安全
 
 - **零第三方后端**：除用户主动同步开源法定节假日 JSON（`NateScarlet/holiday-cn`）外，App 仅与长江大学官方域名直接通信，不经过任何第三方中转或统计服务器。
-- **本地加密存储**：aTrust / 统一身份认证密码从不保存；教务备用密码仅在用户主动开启「记住教务密码」时，使用 **Android Keystore（AES-GCM）** 加密存储于本机私有目录。
-- **脱敏诊断日志**：导出日志仅记录请求状态与网页报错，不包含学籍、联系方式等个人缓存正文。
+- **本地加密与账号隔离**：aTrust / 统一身份认证密码从不保存；教务备用密码仅在用户主动开启「记住教务密码」时，使用 **Android Keystore（AES-GCM）** 加密存储于本机私有目录。切换不同学号登录时自动清理上一账号的离线缓存与状态，并通过备份规则禁止系统云备份/设备迁移导出应用私有数据。
+- **脱敏诊断日志与严格 WebView 边界**：导出日志自动剥离 URL 中的 `ticket`、`token`、`jsessionid` 等敏感参数，且不包含学籍、联系方式等个人缓存正文；WebView 禁止混合内容并仅放行学校官方受控域名的弹窗跳转。
 
 ---
 
