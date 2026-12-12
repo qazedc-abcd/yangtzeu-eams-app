@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Target%20SDK-36%20(Android%2016)-4285F4" alt="Target SDK 36" />
   <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
-  <img src="https://img.shields.io/badge/Version-0.7.0-orange" alt="Version 0.7.0" />
+  <img src="https://img.shields.io/badge/Version-0.8.0-orange" alt="Version 0.8.0" />
 </p>
 
 ---
@@ -19,7 +19,7 @@
 **长大教务（YangtzeU EAMS）** 采用 **Kotlin + Jetpack Compose** 原生开发，结合 **Material 3（支持 Android 12+ 动态取色）** 与简洁圆角卡片设计，针对长江大学校园网 / 深信服 aTrust 与老版树维教务系统做了深度适配。
 
 - **应用包名**：`com.zccc.yu.jwc`
-- **当前版本**：`0.7.0`（`versionCode = 26`）
+- **当前版本**：`0.8.0`（`versionCode = 27`）
 - **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
 - **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
 - **安装包下载**：[中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases)
@@ -46,6 +46,10 @@
   - 第 4 大节：`16:05 - 17:40`
   - 第 5 大节：`19:00 - 20:35`
 - **精准教学周管理**：通过日历选择器指定本学期第一周（自动对齐至周一），精确显示每日公历日期与当前教学周；支持左右滑屏切周、一键回到本周、课程列表与详情弹窗。
+- **拖拽调课与手动调课**：
+  - **长按课表方块即可拖动**：将任意课程方块拖拽到目标星期/大节，松手后直接提示选择「**只换这一周这一节**」或「**从这一周起以后都这样换**」，并支持修改教室。
+  - **支持多种调课方式**：可在课程详情点击「调课」、或通过课表页右上角「课程调课管理」进行手动调整，支持**跨周调课、单/后续周停课、目标时段冲突检测与两门课程一键互换**，也可随时单条「恢复原课」。
+  - **非破坏性叠加补丁**：调课记录按学期独立保存，重新同步官方课表缓存不会冲掉本地手动调课；切换账号时自动隔离清理；课表显示、晚自习冲突判断与上课动态通知**全链路实时同步**。
 
 ### 4. 早晚自习智能排期
 - **灵活开关与自定义**：早自习默认 `07:20 - 07:55`（周一至周五），晚自习默认 `19:00 - 21:00`（周日、周一至周四），时间、生效星期与教室均可自定义。

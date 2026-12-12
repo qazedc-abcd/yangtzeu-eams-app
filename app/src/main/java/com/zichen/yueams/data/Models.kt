@@ -25,6 +25,9 @@ data class CourseBlock(
     val day: Int,
     val startUnit: Int,
     val endUnit: Int,
+    val isAdjusted: Boolean = false,
+    val adjustmentId: String? = null,
+    val originalSummary: String? = null,
 )
 
 data class CourseTableData(

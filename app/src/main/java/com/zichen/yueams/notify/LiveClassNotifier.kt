@@ -19,6 +19,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.zccc.yu.jwc.R
 import com.zichen.yueams.App
+import com.zichen.yueams.data.CourseAdjustment
 import com.zichen.yueams.data.CourseTableData
 import com.zichen.yueams.data.DayOverride
 import com.zichen.yueams.data.HolidayDay
@@ -156,6 +157,7 @@ object LiveClassNotifier {
         holidays: Map<String, HolidayDay> = emptyMap(),
         overrides: Map<String, DayOverride> = emptyMap(),
         autoSkipHoliday: Boolean = true,
+        adjustments: List<CourseAdjustment> = emptyList(),
         today: LocalDate = LocalDate.now(),
         now: LocalTime = LocalTime.now(),
     ): LiveClassSnapshot? {
@@ -173,6 +175,7 @@ object LiveClassNotifier {
             holidays = holidays,
             overrides = overrides,
             autoSkipStatutoryHoliday = autoSkipHoliday,
+            adjustments = adjustments,
         )
         if (effective.isHolidayOff) return null
 
@@ -328,6 +331,7 @@ object LiveClassNotifier {
         holidays: Map<String, HolidayDay> = emptyMap(),
         overrides: Map<String, DayOverride> = emptyMap(),
         autoSkipHoliday: Boolean = true,
+        adjustments: List<CourseAdjustment> = emptyList(),
         today: LocalDate = LocalDate.now(),
         now: LocalTime = LocalTime.now(),
     ): Long {
@@ -363,6 +367,7 @@ object LiveClassNotifier {
             holidays = holidays,
             overrides = overrides,
             autoSkipStatutoryHoliday = autoSkipHoliday,
+            adjustments = adjustments,
         )
         if (!effective.isHolidayOff) {
             for (b in effective.blocks) {
@@ -421,6 +426,7 @@ object LiveClassNotifier {
         val holidays = app.holidays.loadAll()
         val overrides = app.prefs.dayOverrides.associateBy { it.date }
         val autoSkip = app.prefs.autoSkipHoliday
+        val adjustments = app.prefs.courseAdjustments(sid ?: "default")
         val snap = computeSnapshot(
             data = data,
             config = app.prefs.scheduleConfig,
@@ -431,6 +437,7 @@ object LiveClassNotifier {
             holidays = holidays,
             overrides = overrides,
             autoSkipHoliday = autoSkip,
+            adjustments = adjustments,
         )
         if (snap == null) {
             cancel(context)
@@ -443,6 +450,7 @@ object LiveClassNotifier {
                 holidays = holidays,
                 overrides = overrides,
                 autoSkipHoliday = autoSkip,
+                adjustments = adjustments,
             )
             scheduleNextTick(context, delayMs = delayMs)
             return false

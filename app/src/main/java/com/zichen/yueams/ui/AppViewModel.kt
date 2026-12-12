@@ -5,6 +5,9 @@ import android.webkit.CookieManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zichen.yueams.App
+import com.zichen.yueams.data.AdjustmentAction
+import com.zichen.yueams.data.AdjustmentScope
+import com.zichen.yueams.data.CourseAdjustment
 import com.zichen.yueams.data.CourseTableData
 import com.zichen.yueams.data.DayOverride
 import com.zichen.yueams.data.ExamBatch
@@ -108,6 +111,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _dayOverrides = MutableStateFlow<List<DayOverride>>(prefs.dayOverrides)
     val dayOverrides: StateFlow<List<DayOverride>> = _dayOverrides.asStateFlow()
 
+    private val _courseAdjustments = MutableStateFlow<List<CourseAdjustment>>(emptyList())
+    val courseAdjustments: StateFlow<List<CourseAdjustment>> = _courseAdjustments.asStateFlow()
+
     private var syncJob: Job? = null
 
     init {
@@ -155,6 +161,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _selectedBatch.value = null
         _semesters.value = null
         _semesterId.value = null
+        _courseAdjustments.value = emptyList()
     }
 
     /** Isolates previous account's offline files & in-memory data when switching accounts. */
@@ -291,6 +298,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _semesterId.value = id
         prefs.semesterId = id
         _termStart.value = prefs.termStart(id ?: DEFAULT_TERM_KEY)
+        _courseAdjustments.value = prefs.courseAdjustments(id ?: DEFAULT_TERM_KEY)
     }
 
     // ------------------------------------------------------------------ generic loader
@@ -325,7 +333,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadFromCache() {
-        _termStart.value = prefs.termStart(_semesterId.value ?: DEFAULT_TERM_KEY)
+        val key = _semesterId.value ?: DEFAULT_TERM_KEY
+        _termStart.value = prefs.termStart(key)
+        _courseAdjustments.value = prefs.courseAdjustments(key)
         loadFromCacheForSemester()
         fromCache(history, KEY_HISTORY, EamsParser::parseGradeHistory)
         fromCache(profile, KEY_PROFILE) { EamsParser.parseKeyValues(it) }
@@ -569,6 +579,72 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val next = _dayOverrides.value.filterNot { it.date == date }
         prefs.dayOverrides = next
         _dayOverrides.value = next
+        if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
+    }
+
+    /**
+     * Applies one or two (in a 2-course swap) course rescheduling adjustments for the active semester.
+     * When modifying an existing [AdjustmentScope.THIS_WEEK_ONLY] adjustment via a follow-up single-week
+     * drag/edit, rebases onto its original source slot (and removes the rule if moved back to origin).
+     */
+    fun applyCourseAdjustments(
+        newItems: List<CourseAdjustment>,
+        replaceAdjustmentId: String? = null,
+        originalRoom: String? = null,
+    ) {
+        if (newItems.isEmpty()) return
+        val key = _semesterId.value ?: DEFAULT_TERM_KEY
+        val current = _courseAdjustments.value
+        val next: List<CourseAdjustment> = if (replaceAdjustmentId != null && newItems.size == 1) {
+            val old = current.firstOrNull { it.id == replaceAdjustmentId }
+            val incoming = newItems[0]
+            if (old != null &&
+                old.scope == AdjustmentScope.THIS_WEEK_ONLY &&
+                incoming.scope == AdjustmentScope.THIS_WEEK_ONLY &&
+                (if (old.targetWeek > 0) old.targetWeek else old.fromWeek) == incoming.fromWeek
+            ) {
+                val rebased = incoming.copy(
+                    id = old.id,
+                    fromWeek = old.fromWeek,
+                    sourceDay = old.sourceDay,
+                    sourceStartUnit = old.sourceStartUnit,
+                    sourceEndUnit = old.sourceEndUnit,
+                    createdAt = old.createdAt,
+                )
+                val backToOrigin = rebased.action == AdjustmentAction.MOVE &&
+                    rebased.targetWeek == old.fromWeek &&
+                    rebased.targetDay == old.sourceDay &&
+                    rebased.targetStartUnit == old.sourceStartUnit &&
+                    rebased.targetEndUnit == old.sourceEndUnit &&
+                    (rebased.targetRoom.isBlank() || rebased.targetRoom == originalRoom)
+                if (backToOrigin) {
+                    current.filterNot { it.id == old.id }
+                } else {
+                    current.map { if (it.id == old.id) rebased else it }
+                }
+            } else {
+                current + newItems
+            }
+        } else {
+            current + newItems
+        }
+        prefs.setCourseAdjustments(key, next)
+        _courseAdjustments.value = next
+        if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
+    }
+
+    fun removeCourseAdjustment(id: String) {
+        val key = _semesterId.value ?: DEFAULT_TERM_KEY
+        val next = _courseAdjustments.value.filterNot { it.id == id }
+        prefs.setCourseAdjustments(key, next)
+        _courseAdjustments.value = next
+        if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
+    }
+
+    fun clearCourseAdjustments() {
+        val key = _semesterId.value ?: DEFAULT_TERM_KEY
+        prefs.setCourseAdjustments(key, emptyList())
+        _courseAdjustments.value = emptyList()
         if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
     }
 

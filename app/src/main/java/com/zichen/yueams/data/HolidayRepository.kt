@@ -120,12 +120,16 @@ object HolidayScheduler {
         holidays: Map<String, HolidayDay>,
         overrides: Map<String, DayOverride>,
         autoSkipStatutoryHoliday: Boolean,
+        adjustments: List<CourseAdjustment> = emptyList(),
     ): EffectiveDaySchedule {
-        val normalBlocks = allBlocks.filter { it.day == dayIndex && it.activity.activeIn(week) }
+        val normalBlocks = CourseAdjustmentEngine
+            .resolveBlocksForWeek(allBlocks, week, adjustments)
+            .filter { it.day == dayIndex }
         if (date == null) {
             return EffectiveDaySchedule(normalBlocks, isHolidayOff = false, effectiveStudyDay = dayIndex, badge = null)
         }
 
+        val explicitIncoming = CourseAdjustmentEngine.explicitlyMovedIntoDay(allBlocks, week, dayIndex, adjustments)
         val dateStr = date.toString()
         val override = overrides[dateStr]
         val holiday = holidays[dateStr]
@@ -133,13 +137,26 @@ object HolidayScheduler {
         // 1. User explicit override always takes highest priority
         if (override != null) {
             return when (override.type) {
-                OverrideType.HOLIDAY -> EffectiveDaySchedule(
-                    blocks = emptyList(),
-                    isHolidayOff = true,
-                    effectiveStudyDay = null,
-                    badge = override.note.ifBlank { "停课" }.take(4),
-                    badgeIsOff = true,
-                )
+                OverrideType.HOLIDAY -> {
+                    val badge = override.note.ifBlank { "停课" }.take(4)
+                    if (explicitIncoming.isNotEmpty()) {
+                        EffectiveDaySchedule(
+                            blocks = explicitIncoming,
+                            isHolidayOff = false,
+                            effectiveStudyDay = null,
+                            badge = badge,
+                            badgeIsOff = true,
+                        )
+                    } else {
+                        EffectiveDaySchedule(
+                            blocks = emptyList(),
+                            isHolidayOff = true,
+                            effectiveStudyDay = null,
+                            badge = badge,
+                            badgeIsOff = true,
+                        )
+                    }
+                }
                 OverrideType.SWAP -> {
                     val srcDate = override.sourceDate.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                     val srcDayIndex = srcDate?.let { it.dayOfWeek.value - 1 } ?: override.sourceDayOfWeek
@@ -148,11 +165,15 @@ object HolidayScheduler {
                     } else {
                         week
                     }
-                    val mappedBlocks = allBlocks
-                        .filter { it.day == srcDayIndex && it.activity.activeIn(srcWeek) }
+                    val srcBlocks = CourseAdjustmentEngine
+                        .resolveBlocksForWeek(allBlocks, srcWeek, adjustments)
+                        .filter { it.day == srcDayIndex }
                         .map { it.copy(day = dayIndex) }
+                    val merged = srcBlocks + explicitIncoming.filter { inc ->
+                        srcBlocks.none { it.adjustmentId != null && it.adjustmentId == inc.adjustmentId }
+                    }
                     EffectiveDaySchedule(
-                        blocks = mappedBlocks,
+                        blocks = merged,
                         isHolidayOff = false,
                         effectiveStudyDay = srcDayIndex,
                         badge = "调·${SHORT_DAYS[srcDayIndex]}",
@@ -168,7 +189,11 @@ object HolidayScheduler {
             return if (holiday.isOffDay) {
                 val badgeText = if (shortName.isNotBlank()) "${shortName}·休" else "休"
                 if (autoSkipStatutoryHoliday) {
-                    EffectiveDaySchedule(emptyList(), isHolidayOff = true, effectiveStudyDay = null, badge = badgeText, badgeIsOff = true)
+                    if (explicitIncoming.isNotEmpty()) {
+                        EffectiveDaySchedule(explicitIncoming, isHolidayOff = false, effectiveStudyDay = null, badge = badgeText, badgeIsOff = true)
+                    } else {
+                        EffectiveDaySchedule(emptyList(), isHolidayOff = true, effectiveStudyDay = null, badge = badgeText, badgeIsOff = true)
+                    }
                 } else {
                     EffectiveDaySchedule(normalBlocks, isHolidayOff = false, effectiveStudyDay = dayIndex, badge = badgeText, badgeIsOff = true)
                 }

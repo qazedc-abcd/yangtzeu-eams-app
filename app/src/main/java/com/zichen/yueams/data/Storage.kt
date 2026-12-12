@@ -81,10 +81,23 @@ class Prefs(context: Context) {
         }.apply()
     }
 
-    /** Clears per-account selection pointers without wiping user schedule/holiday preferences. */
+    /** Per-semester user course rescheduling overlay patches. */
+    fun courseAdjustments(semesterId: String): List<CourseAdjustment> =
+        CourseAdjustmentEngine.fromJson(sp.getString("course_adj_$semesterId", null))
+
+    fun setCourseAdjustments(semesterId: String, list: List<CourseAdjustment>) {
+        sp.edit().apply {
+            if (list.isEmpty()) remove("course_adj_$semesterId")
+            else putString("course_adj_$semesterId", CourseAdjustmentEngine.toJson(list))
+        }.apply()
+    }
+
+    /** Clears per-account selection pointers and course adjustments without wiping global schedule/holiday prefs. */
     fun clearAccountState() {
         val editor = sp.edit().remove("ids").remove("semesterId")
-        sp.all.keys.filter { it.startsWith("exambatch_sel_") }.forEach { editor.remove(it) }
+        sp.all.keys
+            .filter { it.startsWith("exambatch_sel_") || it.startsWith("course_adj_") }
+            .forEach { editor.remove(it) }
         editor.apply()
     }
 }

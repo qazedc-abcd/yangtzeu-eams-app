@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.zichen.yueams.data.CourseAdjustmentEngine
 import com.zichen.yueams.data.PeriodTime
 import com.zichen.yueams.data.ScheduleConfig
 import com.zichen.yueams.data.StudySessionConfig
@@ -87,11 +89,13 @@ fun ScheduleSettingsScreen(
     val holidaySyncing by vm.holidaySyncing.collectAsState()
     val holidaySyncMsg by vm.holidaySyncMessage.collectAsState()
     val dayOverrides by vm.dayOverrides.collectAsState()
+    val courseAdjustments by vm.courseAdjustments.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
     var editingPeriod by remember { mutableStateOf<PeriodTime?>(null) }
     var editingMorning by remember { mutableStateOf(false) }
     var editingEvening by remember { mutableStateOf(false) }
+    var showAdjustmentsDialog by remember { mutableStateOf(false) }
     var pendingDemoAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -253,6 +257,24 @@ fun ScheduleSettingsScreen(
                         trailingContent = { Text("管理", color = MaterialTheme.colorScheme.primary) },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    ListItem(
+                        modifier = Modifier.clickable { showAdjustmentsDialog = true },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("单节课程调课与停课记录") },
+                        supportingContent = {
+                            Text("已设 ${courseAdjustments.size} 条单课调课 · 可在课表页长按课程方块拖动，或点右上角菜单管理")
+                        },
+                        trailingContent = {
+                            if (courseAdjustments.isNotEmpty()) {
+                                TextButton(onClick = { vm.clearCourseAdjustments() }) {
+                                    Text("清空", color = MaterialTheme.colorScheme.error)
+                                }
+                            } else {
+                                Text("说明", color = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (holidaySyncMsg != null) {
                             Text(holidaySyncMsg!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -383,6 +405,61 @@ fun ScheduleSettingsScreen(
             onSave = { updated ->
                 vm.updateScheduleConfig(config.copy(eveningStudy = updated))
                 editingEvening = false
+            },
+        )
+    }
+
+    if (showAdjustmentsDialog) {
+        AlertDialog(
+            onDismissRequest = { showAdjustmentsDialog = false },
+            title = { Text("单课调课记录 (${courseAdjustments.size})") },
+            text = {
+                if (courseAdjustments.isEmpty()) {
+                    Text(
+                        "当前没有单课调课记录。\n在「课表」页面长按任意课程方块并拖动到目标格，或点击课程详情中的“调课”，即可设置单周调课、后续周次调课、改教室或两课互换。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(
+                        Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        courseAdjustments.forEach { adj ->
+                            Card(
+                                Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            ) {
+                                Row(
+                                    Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(adj.courseName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            CourseAdjustmentEngine.describe(adj),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    IconButton(onClick = { vm.removeCourseAdjustment(adj.id) }) {
+                                        Icon(Icons.Default.Delete, "恢复原课", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (courseAdjustments.isNotEmpty()) {
+                        TextButton(onClick = { vm.clearCourseAdjustments() }) {
+                            Text("清空全部", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { showAdjustmentsDialog = false }) { Text("关闭") }
+                }
             },
         )
     }
