@@ -559,6 +559,7 @@
         <nav class="nav-links">
           <a href="#showcase">实机展示</a>
           <a href="#features">核心特性</a>
+          <a href="#changelog">v0.9.0 更新</a>
           <a href="#permission-guide">胶囊权限</a>
           <a href="#download">下载与发布</a>
         </nav>
@@ -575,24 +576,27 @@
   <main class="container">
     <section class="hero">
       <div>
-        <div class="pill">Kotlin + Jetpack Compose · Material 3 · 开源免费</div>
+        <div class="pill">v0.9.0 · Kotlin + Jetpack Compose · Material 3 · 开源免费</div>
         <h1>专为长江大学打造的<br />轻量离线原生教务客户端</h1>
         <p class="lead">
-          深度适配深信服 aTrust 单点登录与树维 EAMS 教务系统。启动零网络请求、夜间服务器关闭也能秒查课表，支持 5 大节作息、早晚自习规则、法定节假日调休与 Android 16 实时动态通知胶囊。
+          深度适配深信服 aTrust 单点登录与树维 EAMS 教务系统。启动零网络请求、夜间服务器关闭也能秒查课表，支持 5 大节作息、早晚自习规则、法定节假日调休、Android 16 实时动态通知胶囊，以及云端检查更新与全量一键同步。
         </p>
         <div class="cta-group">
-          <a class="btn btn-primary" href="https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug" target="_blank" rel="noopener noreferrer">
-            立即下载 APK（云盘分享）
+          <a class="btn btn-primary" href="https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.0-release.apk" target="_blank" rel="noopener noreferrer">
+            立即下载 v0.9.0 APK
           </a>
-          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases" target="_blank" rel="noopener noreferrer">
+          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.0" target="_blank" rel="noopener noreferrer">
             GitHub Releases
+          </a>
+          <a class="btn btn-secondary" href="https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug" target="_blank" rel="noopener noreferrer">
+            云盘备用下载
           </a>
           <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app" target="_blank" rel="noopener noreferrer">
             GitHub 项目主页
           </a>
         </div>
         <div class="meta-tags">
-          <span>最新版本 <strong>v0.8.0</strong></span>
+          <span>最新版本 <strong>v0.9.0</strong></span>
           <span>系统要求 <strong>Android 8.0+ (API 26)</strong></span>
           <span>动态胶囊适配 <strong>Android 16 (API 36)</strong></span>
         </div>
@@ -717,7 +721,31 @@
         <article class="card">
           <div class="card-icon">06</div>
           <h3>成绩、考试与内置网页教务</h3>
-          <p>支持学期/历史成绩与绩点查看、考场座位展示（通知与所选考试批次同步）、学籍培养计划，以及剥离 <code>X-Requested-With</code> 头的完整网页版教务用于选课评教。</p>
+          <p>全页面统一顶部刷新入口一键 6 步全量同步（含全部历史成绩、进度条与过期短路保护）；内置网页教务剥离 <code>X-Requested-With</code> 头并支持掉线无缝重登。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="changelog">
+      <div class="section-head">
+        <h2>v0.9.0 更新日志</h2>
+        <p>聚焦云端更新、全量同步体验与网页版教务稳定性提升</p>
+      </div>
+      <div class="grid-3">
+        <article class="card">
+          <div class="card-icon">新</div>
+          <h3>云端检查更新与远程公告</h3>
+          <p>支持主节点 <code>upd.yujwc.zichenccc.cn</code> 与 GitHub Pages（<code>yujwc.zichenccc.cn/update.json</code>）自动回退检查，下载后强制校验 SHA-256 摘要并通过 <code>FileProvider</code> 应用内一键安装。</p>
+        </article>
+        <article class="card">
+          <div class="card-icon">快</div>
+          <h3>全页面一键全量 6 步同步</h3>
+          <p>统一各页面顶部刷新入口，按安全间隔依次同步课表、学期/全部历史成绩、考试安排、学籍与培养计划，配合全局进度条与登录态失效短路中断保护。</p>
+        </article>
+        <article class="card">
+          <div class="card-icon">稳</div>
+          <h3>完整网页版教务掉线无缝重登</h3>
+          <p>内置网页版教务自动拦截登录态失效跳转并引导重新认证，重登完成后自动回到网页版教务继续选课、评教等操作。</p>
         </article>
       </div>
     </section>
@@ -725,17 +753,20 @@
     <section id="download">
       <div class="download-panel">
         <div>
-          <h2>获取安装包与开源代码</h2>
+          <h2>获取 v0.9.0 安装包与开源代码</h2>
           <p>
-            推荐使用中国移动云盘高速下载最新 Release APK，或前往 GitHub Releases 查看版本更新日志，也可以前往 GitHub 主页查看全部源代码与自行构建。
+            支持直接下载 v0.9.0 正式签名 APK（<code>SHA-256: d95c3053...913d3a2</code>）、前往 GitHub Releases 查看完整发布说明，或通过中国移动云盘备用下载。
           </p>
         </div>
         <div class="cta-group" style="margin-bottom: 0;">
-          <a class="btn btn-primary" href="https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug" target="_blank" rel="noopener noreferrer">
-            跳转云盘下载 APK
+          <a class="btn btn-primary" href="https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.0-release.apk" target="_blank" rel="noopener noreferrer">
+            下载 v0.9.0 APK
           </a>
-          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases" target="_blank" rel="noopener noreferrer">
-            GitHub Releases
+          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.0" target="_blank" rel="noopener noreferrer">
+            GitHub Releases (v0.9.0)
+          </a>
+          <a class="btn btn-secondary" href="https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug" target="_blank" rel="noopener noreferrer">
+            云盘备用下载
           </a>
           <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app" target="_blank" rel="noopener noreferrer">
             GitHub 仓库

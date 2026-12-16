@@ -54,9 +54,10 @@ fun GradesScreen(vm: AppViewModel) {
     val history by vm.history.collectAsState()
     val semesters by vm.semesters.collectAsState()
     val semesterId by vm.semesterId.collectAsState()
+    val syncMessage by vm.syncMessage.collectAsState()
 
     LaunchedEffect(tab) {
-        if (tab == 1 && history.data == null && !history.loading) vm.refreshHistory()
+        if (tab == 1 && history.data == null && !history.loading && syncMessage == null) vm.refreshHistory()
     }
 
     Scaffold(
@@ -64,7 +65,7 @@ fun GradesScreen(vm: AppViewModel) {
             TopAppBar(
                 title = { Text("成绩") },
                 actions = {
-                    IconButton(onClick = { if (tab == 0) vm.refreshGrades() else vm.refreshHistory() }) {
+                    IconButton(onClick = { vm.refreshAllCache() }) {
                         Icon(Icons.Default.Refresh, "刷新")
                     }
                 },
@@ -85,14 +86,14 @@ fun GradesScreen(vm: AppViewModel) {
                     semesters?.semesters?.let { SemesterChip(it, semesterId) { id -> vm.selectSemester(id) } }
                 }
                 if (grades.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                LoadNotice(grades) { vm.refreshGrades() }
+                LoadNotice(grades) { vm.refreshAllCache() }
                 val t = grades.data
                 if (t == null || t.rows.isEmpty()) {
-                    if (!grades.loading) EmptyState(Icons.Default.Star, "该学期暂无成绩", "成绩发布后下拉刷新即可看到")
+                    if (!grades.loading) EmptyState(Icons.Default.Star, "该学期暂无成绩", "成绩发布后点击右上角刷新即可看到")
                 } else GradeList(t, PaddingValues(16.dp))
             } else {
                 if (history.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-                LoadNotice(history) { vm.refreshHistory() }
+                LoadNotice(history) { vm.refreshAllCache() }
                 val h = history.data
                 val rows = h?.grades?.rows.orEmpty()
                 if (h == null || (rows.isEmpty() && (h.summary?.rows.isNullOrEmpty()))) {

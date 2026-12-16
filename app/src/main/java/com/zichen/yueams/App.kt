@@ -8,6 +8,7 @@ import com.zichen.yueams.data.HolidayStore
 import com.zichen.yueams.data.Prefs
 import com.zichen.yueams.data.RawCache
 import com.zichen.yueams.net.EamsClient
+import com.zichen.yueams.update.AppUpdater
 
 class App : Application() {
     lateinit var client: EamsClient private set
@@ -15,6 +16,7 @@ class App : Application() {
     lateinit var creds: CredentialStore private set
     lateinit var prefs: Prefs private set
     lateinit var holidays: HolidayStore private set
+    lateinit var updater: AppUpdater private set
 
     override fun onCreate() {
         super.onCreate()
@@ -27,6 +29,7 @@ class App : Application() {
         creds = CredentialStore(this)
         prefs = Prefs(this)
         holidays = HolidayStore(this)
+        updater = AppUpdater()
     }
 
     companion object {

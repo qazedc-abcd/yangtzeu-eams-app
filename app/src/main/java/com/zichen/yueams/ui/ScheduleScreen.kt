@@ -211,7 +211,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                         TextButton(onClick = { scope.launch { pager.animateScrollToPage(current - 1) } }) { Text("回到本周") }
                     }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "课表设置") }
-                    IconButton(onClick = { vm.refreshCourse() }) { Icon(Icons.Default.Refresh, "刷新课表") }
+                    IconButton(onClick = { vm.refreshAllCache() }) { Icon(Icons.Default.Refresh, "刷新全部数据") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "更多") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -279,7 +279,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     }
                 }
             }
-            LoadNotice(state) { vm.refreshCourse() }
+            LoadNotice(state) { vm.refreshAllCache() }
 
             if (data == null && !config.morningStudy.enabled && !config.eveningStudy.enabled) {
                 if (!state.loading) {

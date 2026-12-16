@@ -68,6 +68,18 @@ class Prefs(context: Context) {
         get() = ScheduleConfig.fromJson(sp.getString("scheduleConfig", null))
         set(v) = sp.edit().putString("scheduleConfig", v.toJson()).apply()
 
+    var ignoredUpdateVersionCode: Long
+        get() = sp.getLong("ignoredUpdateVersionCode", 0L)
+        set(v) = sp.edit().putLong("ignoredUpdateVersionCode", v).apply()
+
+    var lastUpdateCheckAt: Long
+        get() = sp.getLong("lastUpdateCheckAt", 0L)
+        set(v) = sp.edit().putLong("lastUpdateCheckAt", v).apply()
+
+    var dismissedNoticeId: String?
+        get() = sp.getString("dismissedNoticeId", null)
+        set(v) = sp.edit().putString("dismissedNoticeId", v).apply()
+
     /** Epoch day of the Monday of teaching week 1, per semester. */
     fun termStart(semesterId: String): Long? = sp.getLong("start_$semesterId", Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }
     fun setTermStart(semesterId: String, epochDay: Long) = sp.edit().putLong("start_$semesterId", epochDay).apply()

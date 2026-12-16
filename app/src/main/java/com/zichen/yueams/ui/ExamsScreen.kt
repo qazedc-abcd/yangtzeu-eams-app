@@ -52,7 +52,7 @@ fun ExamsScreen(vm: AppViewModel) {
             TopAppBar(
                 title = { Text("考试安排") },
                 actions = {
-                    IconButton(onClick = { vm.refreshExams() }) { Icon(Icons.Default.Refresh, "刷新") }
+                    IconButton(onClick = { vm.refreshAllCache() }) { Icon(Icons.Default.Refresh, "刷新") }
                 },
             )
         },
@@ -77,8 +77,8 @@ fun ExamsScreen(vm: AppViewModel) {
                     }
                 }
             }
-            LoadNotice(batches) { vm.refreshExams() }
-            if (batches.error == null) LoadNotice(exams) { vm.refreshExams() }
+            LoadNotice(batches) { vm.refreshAllCache() }
+            if (batches.error == null) LoadNotice(exams) { vm.refreshAllCache() }
 
             val t = exams.data
             if (t == null || t.rows.isEmpty()) {

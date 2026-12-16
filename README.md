@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Target%20SDK-36%20(Android%2016)-4285F4" alt="Target SDK 36" />
   <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
-  <img src="https://img.shields.io/badge/Version-0.8.0-orange" alt="Version 0.8.0" />
+  <img src="https://img.shields.io/badge/Version-0.9.0-orange" alt="Version 0.9.0" />
 </p>
 
 ---
@@ -19,11 +19,20 @@
 **长大教务（YangtzeU EAMS）** 采用 **Kotlin + Jetpack Compose** 原生开发，结合 **Material 3（支持 Android 12+ 动态取色）** 与简洁圆角卡片设计，针对长江大学校园网 / 深信服 aTrust 与老版树维教务系统做了深度适配。
 
 - **应用包名**：`com.zccc.yu.jwc`
-- **当前版本**：`0.8.0`（`versionCode = 27`）
+- **当前版本**：`0.9.0`（`versionCode = 28`）
 - **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
 - **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
-- **安装包下载**：[中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases)
-- **项目介绍页**：[https://qazedc-abcd.github.io/yangtzeu-eams-app/](https://qazedc-abcd.github.io/yangtzeu-eams-app/)
+- **安装包下载**：[v0.9.0 直链下载](https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.0-release.apk) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.0) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
+- **项目介绍页**：[https://yujwc.zichenccc.cn/](https://yujwc.zichenccc.cn/)（[GitHub Pages](https://qazedc-abcd.github.io/yangtzeu-eams-app/)）
+
+---
+
+## 更新日志
+
+### v0.9.0
+- **云端检查更新与远程公告**：支持通过主地址 `upd.yujwc.zichenccc.cn` 与 GitHub Pages 备用地址 `yujwc.zichenccc.cn/update.json` 检查新版与远程公告；安装包下载后自动执行 **SHA-256 校验**，并通过 `FileProvider` 拉起应用内一键安装。
+- **全页面一键全量 6 步同步**：统一课表、成绩、考试、个人中心等页面顶部刷新入口，点击刷新按安全间隔依次同步课表、当前学期成绩、全部历史成绩、考试批次与安排、学籍信息及培养计划，配备全局同步进度条；遇登录态失效时自动短路中断，避免无效请求。
+- **完整网页版教务掉线无缝重登**：内置网页版教务自动拦截登录态失效跳转，引导完成统一认证重登后自动回到网页版教务继续操作。
 
 ---
 
@@ -73,16 +82,21 @@
   - **Android 15 及以下 / 未白名单机型**：附带标准焦点通知扩展参数，并自动平滑回落为 Android 原生实时进度常驻通知。
 
 ### 7. 成绩、考试、学籍与内置网页版教务
+- **全页面一键全量 6 步同步**：课表、成绩、考试、我的等页面顶部统一刷新入口，一键按安全间隔同步全部 6 项教务数据（含全部历史成绩），实时展示全局进度条，并在遇会话过期时自动短路中断。
 - **成绩查询**：支持按学期查看与全部历史成绩（含必修汇总与学分加权绩点），点击卡片展开完整明细。
 - **考试安排**：自动读取考试批次，突出展示考试时间、考场地点与座位号。
 - **学籍与培养计划**：展示学籍详情与计划完成概览。
-- **内置完整网页版教务**：共享同一套登录态，可直接办理选课、量化评教、站内消息等原生未覆盖功能；通过请求头代理剥离 Android WebView 默认附带的 `X-Requested-With` 头，解决老版树维系统在 WebView 中白屏或缺失菜单的问题。
+- **内置完整网页版教务（掉线无缝重登）**：共享同一套登录态，可直接办理选课、量化评教、站内消息等原生未覆盖功能；通过请求头代理剥离 Android WebView 默认附带的 `X-Requested-With` 头解决白屏与菜单缺失问题，并自动拦截登录态失效跳转引导重登，登录完成后自动回到网页版教务。
+
+### 8. 云端检查更新与远程公告
+- **主备双节点检查更新**：优先请求 `upd.yujwc.zichenccc.cn`，失败时自动回退至 GitHub Pages（`yujwc.zichenccc.cn/update.json`），同时支持云端公告展示与已读状态记录。
+- **SHA-256 校验与应用内安装**：应用内下载新版 APK 时展示下载进度，下载完成后强制校验 `SHA-256` 摘要，校验通过后通过 `FileProvider` 一键调起系统安装器。
 
 ---
 
 ## 隐私与安全
 
-- **零第三方后端**：除用户主动同步开源法定节假日 JSON（`NateScarlet/holiday-cn`）外，App 仅与长江大学官方域名直接通信，不经过任何第三方中转或统计服务器。
+- **零第三方后端**：除用户主动同步开源法定节假日 JSON（`NateScarlet/holiday-cn`）及只读检查应用版本更新（`upd.yujwc.zichenccc.cn` / `yujwc.zichenccc.cn/update.json` / GitHub Releases，使用独立无 Cookie 客户端）外，App 仅与长江大学官方域名直接通信，不经过任何第三方中转或统计服务器。
 - **本地加密与账号隔离**：aTrust / 统一身份认证密码从不保存；教务备用密码仅在用户主动开启「记住教务密码」时，使用 **Android Keystore（AES-GCM）** 加密存储于本机私有目录。切换不同学号登录时自动清理上一账号的离线缓存与状态，并通过备份规则禁止系统云备份/设备迁移导出应用私有数据。
 - **脱敏诊断日志与严格 WebView 边界**：导出日志自动剥离 URL 中的 `ticket`、`token`、`jsessionid` 等敏感参数，且不包含学籍、联系方式等个人缓存正文；WebView 禁止混合内容并仅放行学校官方受控域名的弹窗跳转。
 
@@ -103,11 +117,13 @@ yangtzeu-eams-app/
 │       │       ├── net/                       # OkHttp / WebView Cookie 同步与教务请求
 │       │       ├── notify/                    # 课前/考前实时动态通知（Live Updates）
 │       │       ├── parse/                     # 树维 EAMS HTML/JSON 解析器
-│       │       └── ui/                        # Jetpack Compose 页面与 Material 3 主题
-│       └── test/                              # 单元测试（课表配置、节假日调度、解析与通知）
+│       │       ├── ui/                        # Jetpack Compose 页面与 Material 3 主题
+│       │       └── update/                    # 云端检查更新、SHA-256 校验与 APK 安装
+│       └── test/                              # 单元测试（课表配置、节假日调度、解析、更新与通知）
 ├── docs/
 │   ├── index.html                             # 项目开源介绍页（含实机展示，可用于 GitHub Pages）
 │   ├── download.html                          # 下载中转页（自动跳转至中国移动云盘分享页）
+│   ├── update.json                            # 云端版本更新与公告清单（GitHub Pages 备用源）
 │   └── images/                                # 实机展示截图资源
 ├── build.gradle.kts
 ├── settings.gradle.kts

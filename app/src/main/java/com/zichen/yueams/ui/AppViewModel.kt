@@ -22,6 +22,9 @@ import com.zichen.yueams.net.Eams
 import com.zichen.yueams.net.SessionExpiredException
 import com.zichen.yueams.notify.LiveClassNotifier
 import com.zichen.yueams.parse.EamsParser
+import com.zichen.yueams.update.CloudNotice
+import com.zichen.yueams.update.UpdateInfo
+import com.zichen.yueams.update.UpdateLogic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,11 +45,28 @@ data class Load<T>(
     val updatedAt: Long = 0L,
 )
 
+data class UpdateState(
+    val checking: Boolean = false,
+    val available: UpdateInfo? = null,
+    val forced: Boolean = false,
+    val downloading: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val downloadedApkPath: String? = null,
+    val error: String? = null,
+    val statusMessage: String? = null,
+    val activeNotice: CloudNotice? = null,
+)
+
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
     private val client get() = app.client
     private val cache get() = app.cache
     private val prefs get() = app.prefs
+    private val updater get() = app.updater
+
+    val currentVersionName: String = updater.currentVersionName(app)
+    val currentVersionCode: Long = updater.currentVersionCode(app)
 
     private val _showOnboarding = MutableStateFlow(!prefs.onboardingDone)
     val showOnboarding: StateFlow<Boolean> = _showOnboarding.asStateFlow()
@@ -114,7 +134,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _courseAdjustments = MutableStateFlow<List<CourseAdjustment>>(emptyList())
     val courseAdjustments: StateFlow<List<CourseAdjustment>> = _courseAdjustments.asStateFlow()
 
+    private val _updateState = MutableStateFlow(UpdateState())
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
     private var syncJob: Job? = null
+    private var updateJob: Job? = null
 
     init {
         // Offline-first: load local cache immediately, NEVER fire network requests on app launch.
@@ -138,15 +162,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _showOnboarding.value = true
     }
 
-    /** After login completes, only fetch semester list + timetable to avoid hammering EAMS. */
-    fun onLoggedIn() {
+    /** After login completes, perform full 6-step sync unless returning directly to portal. */
+    fun onLoggedIn(refreshAll: Boolean = true) {
         CookieManager.getInstance().flush()
         _needLogin.value = false
         _sessionExpired.value = false
-        syncCoreCourseOnly()
+        if (refreshAll) refreshAllCache()
     }
 
     fun requestLogin() { _needLogin.value = true }
+
+    fun markSessionExpiredAndRequestLogin() {
+        _sessionExpired.value = true
+        _needLogin.value = true
+    }
 
     fun cancelLogin() { _needLogin.value = false }
 
@@ -259,20 +288,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Triggered ONLY when user explicitly taps "我的 → 刷新缓存数据". */
+    /** Triggered on explicit manual refresh or after login completes. */
     fun refreshAllCache() {
         if (syncJob?.isActive == true) return
         syncJob = viewModelScope.launch {
             try {
-                _syncMessage.value = "正在同步 (1/5)：学期与课表参数…"
+                _syncMessage.value = "正在同步 (1/6)：学期与课表参数…"
                 ensureMeta()
-                _syncMessage.value = "正在同步 (2/5)：当前学期课表…"
+                if (_sessionExpired.value) return@launch
+                _syncMessage.value = "正在同步 (2/6)：当前学期课表…"
                 loadCourse()
-                _syncMessage.value = "正在同步 (3/5)：当前学期成绩…"
+                if (_sessionExpired.value) return@launch
+                _syncMessage.value = "正在同步 (3/6)：当前学期成绩…"
                 loadGrades()
-                _syncMessage.value = "正在同步 (4/5)：考试安排…"
+                if (_sessionExpired.value) return@launch
+                _syncMessage.value = "正在同步 (4/6)：全部历史成绩…"
+                loadHistory()
+                if (_sessionExpired.value) return@launch
+                _syncMessage.value = "正在同步 (5/6)：考试安排…"
                 loadExamBatches()
-                _syncMessage.value = "正在同步 (5/5)：学籍与培养计划…"
+                if (_sessionExpired.value) return@launch
+                _syncMessage.value = "正在同步 (6/6)：学籍与培养计划…"
                 loadProfile()
             } catch (e: Throwable) {
                 val msg = handle(e)
@@ -354,13 +390,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------------ features
 
-    fun refreshCourse() = viewModelScope.launch {
-        if (prefs.studentIds == null || _semesterId.value == null) {
-            syncCoreCourseOnly()
-        } else {
-            loadCourse()
-            if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
-        }
+    fun refreshCourse() {
+        refreshAllCache()
     }
 
     private suspend fun loadCourse() {
@@ -396,13 +427,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun refreshGrades() = viewModelScope.launch {
-        if (_semesterId.value == null) {
-            try { ensureMeta() } catch (e: Throwable) {
-                grades.update { it.copy(loading = false, error = handle(e)) }; return@launch
-            }
-        }
-        loadGrades()
+    fun refreshGrades() {
+        refreshAllCache()
     }
 
     private suspend fun loadGrades() {
@@ -419,7 +445,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun refreshHistory() = viewModelScope.launch {
+    fun refreshHistory() {
+        refreshAllCache()
+    }
+
+    private suspend fun loadHistory() {
         load(
             state = history,
             key = KEY_HISTORY,
@@ -429,14 +459,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun refreshExams() = viewModelScope.launch {
-        if (_semesterId.value == null) {
-            try { ensureMeta() } catch (e: Throwable) {
-                examBatches.update { it.copy(loading = false, error = handle(e)) }; return@launch
-            }
-        }
-        loadExamBatches()
-        if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
+    fun refreshExams() {
+        refreshAllCache()
     }
 
     private suspend fun loadExamBatches() {
@@ -451,6 +475,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             validateRaw = { it.contains("examBatch") || it.contains("考试批次") },
             parse = EamsParser::parseExamBatches,
         )
+        if (_sessionExpired.value) return
         val batch = examBatches.value.data?.let { pickBatch(sid, it) }
         _selectedBatch.value = batch
         if (batch != null) loadExams(batch) else exams.value = Load(null)
@@ -488,7 +513,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun refreshProfile() = viewModelScope.launch { loadProfile() }
+    fun refreshProfile() {
+        refreshAllCache()
+    }
 
     private suspend fun loadProfile() {
         load(
@@ -498,6 +525,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             validateRaw = { it.contains("studentInfoTb") || it.contains("学籍信息") },
             parse = { EamsParser.parseKeyValues(it) },
         )
+        if (_sessionExpired.value) return
         load(
             state = plan,
             key = KEY_PLAN,
@@ -505,6 +533,153 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             validateRaw = { it.contains("infoTable") || it.contains("计划完成情况") },
             parse = { EamsParser.parseKeyValues(it, "table.infoTable") },
         )
+    }
+
+    // ------------------------------------------------------------------ app updates & cloud notice
+
+    fun checkForUpdates(manual: Boolean) {
+        val current = _updateState.value
+        if (current.checking || current.downloading) return
+        if (!manual && System.currentTimeMillis() - prefs.lastUpdateCheckAt < UpdateLogic.CHECK_COOLDOWN_MS) {
+            return
+        }
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(
+                    checking = true,
+                    statusMessage = if (manual) null else it.statusMessage,
+                )
+            }
+            try {
+                updater.fetchUpdateInfo().fold(
+                    onSuccess = { info ->
+                        prefs.lastUpdateCheckAt = System.currentTimeMillis()
+                        val notice = info.notice?.takeIf {
+                            it.message.isNotBlank() && it.id != prefs.dismissedNoticeId
+                        }
+                        val shouldPrompt = UpdateLogic.shouldPromptUpdate(
+                            currentVersionCode = currentVersionCode,
+                            ignoredVersionCode = prefs.ignoredUpdateVersionCode,
+                            info = info,
+                            manual = manual,
+                        )
+                        _updateState.update { state ->
+                            val nextNotice = notice ?: state.activeNotice
+                            if (shouldPrompt) {
+                                state.copy(
+                                    checking = false,
+                                    available = info,
+                                    forced = UpdateLogic.isForced(currentVersionCode, info),
+                                    error = null,
+                                    downloadedApkPath = null,
+                                    downloadedBytes = 0L,
+                                    totalBytes = 0L,
+                                    statusMessage = null,
+                                    activeNotice = nextNotice,
+                                )
+                            } else {
+                                state.copy(
+                                    checking = false,
+                                    statusMessage = if (manual) "当前已是最新版本 v$currentVersionName" else state.statusMessage,
+                                    activeNotice = nextNotice,
+                                )
+                            }
+                        }
+                    },
+                    onFailure = { err ->
+                        _updateState.update { state ->
+                            state.copy(
+                                checking = false,
+                                statusMessage = if (manual) {
+                                    "检查更新失败：${err.message ?: err.javaClass.simpleName}"
+                                } else {
+                                    state.statusMessage
+                                },
+                            )
+                        }
+                    },
+                )
+            } finally {
+                _updateState.update { if (it.checking) it.copy(checking = false) else it }
+            }
+        }
+    }
+
+    fun startUpdateDownload() {
+        val info = _updateState.value.available ?: return
+        if (updateJob?.isActive == true) return
+        updateJob = viewModelScope.launch {
+            _updateState.update {
+                it.copy(
+                    downloading = true,
+                    error = null,
+                    downloadedBytes = 0L,
+                    totalBytes = info.sizeBytes.coerceAtLeast(0L),
+                    downloadedApkPath = null,
+                )
+            }
+            try {
+                updater.downloadApk(app, info) { dl, total ->
+                    _updateState.update { it.copy(downloadedBytes = dl, totalBytes = total) }
+                }.fold(
+                    onSuccess = { file ->
+                        _updateState.update {
+                            it.copy(
+                                downloading = false,
+                                downloadedApkPath = file.absolutePath,
+                                error = null,
+                            )
+                        }
+                    },
+                    onFailure = { e ->
+                        _updateState.update {
+                            it.copy(
+                                downloading = false,
+                                error = e.message ?: "下载失败，请尝试浏览器下载",
+                            )
+                        }
+                    },
+                )
+            } catch (e: CancellationException) {
+                _updateState.update { it.copy(downloading = false) }
+                throw e
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_updateState.value.forced) return
+        updateJob?.cancel()
+        updateJob = null
+        _updateState.update {
+            it.copy(
+                available = null,
+                forced = false,
+                downloading = false,
+                error = null,
+                downloadedApkPath = null,
+                downloadedBytes = 0L,
+                totalBytes = 0L,
+            )
+        }
+    }
+
+    fun ignoreCurrentUpdate() {
+        val state = _updateState.value
+        if (state.forced) return
+        state.available?.versionCode?.let { prefs.ignoredUpdateVersionCode = it }
+        dismissUpdateDialog()
+    }
+
+    fun dismissCloudNotice() {
+        _updateState.value.activeNotice?.id?.takeIf { it.isNotBlank() }?.let {
+            prefs.dismissedNoticeId = it
+        }
+        _updateState.update { it.copy(activeNotice = null) }
+    }
+
+    fun clearUpdateStatusMessage() {
+        _updateState.update { it.copy(statusMessage = null) }
     }
 
     // ------------------------------------------------------------------ weeks & schedule config

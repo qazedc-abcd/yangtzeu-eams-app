@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.util.Base64
 import android.util.Log
@@ -93,6 +95,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class LoginStep { Loading, Unified, Portal, Eams, Done }
 
@@ -760,12 +763,44 @@ private fun mimeForUrl(url: String, contentType: String?): String {
     }
 }
 
+private fun isPortalSessionExpiredUrl(url: String?): Boolean {
+    val uri = url?.let(Uri::parse) ?: return false
+    val host = uri.host.orEmpty()
+    val path = uri.path.orEmpty()
+    if (host.equals(Eams.ATRUST_HOST, ignoreCase = true) ||
+        host.equals(Eams.CAS_HOST, ignoreCase = true)
+    ) return true
+    if ((host.equals(Eams.HOST, ignoreCase = true) || host.equals("jwc3.yangtzeu.edu.cn", ignoreCase = true)) &&
+        (path.contains("login.action", ignoreCase = true) || path.contains("localLogin", ignoreCase = true))
+    ) return true
+    if (!host.equals(Eams.HOST, ignoreCase = true) &&
+        !host.equals("jwc3.yangtzeu.edu.cn", ignoreCase = true) &&
+        host.isNotBlank() &&
+        Eams.isTrustedAuthHost(host)
+    ) return true
+    return false
+}
+
+private fun looksLikePortalLoginHtml(body: String): Boolean =
+    body.contains("portal/shortcut.html") ||
+        body.contains("/authserver/login") ||
+        (body.contains("login.action") && body.contains("type=\"password\""))
+
+private fun emptyHtmlResponse() = WebResourceResponse(
+    "text/html",
+    "UTF-8",
+    200,
+    "OK",
+    emptyMap(),
+    ByteArrayInputStream(ByteArray(0)),
+)
+
 /**
  * Proxies EAMS main-frame GET navigations (stripping Android WebView's automatic
  * `X-Requested-With: <packageName>` header, which tricks legacy Beangle/EAMS into omitting
  * `<html><head>` and all JS/CSS) as well as `/eams/static/` assets through OkHttp.
  */
-private fun proxyPortalRequest(request: WebResourceRequest): WebResourceResponse? {
+private fun proxyPortalRequest(request: WebResourceRequest, onSessionExpired: () -> Unit): WebResourceResponse? {
     if (!request.method.equals("GET", ignoreCase = true)) return null
     val rawUrl = request.url?.toString() ?: return null
     val uri = request.url
@@ -792,14 +827,39 @@ private fun proxyPortalRequest(request: WebResourceRequest): WebResourceResponse
                 if (resp.isRedirect) {
                     val loc = resp.header("Location") ?: return null
                     val resolved = resp.request.url.resolve(loc)?.toString() ?: return null
-                    currentUrl = rewriteJwcDirectToAtrust(resolved) ?: resolved
+                    val nextUrl = rewriteJwcDirectToAtrust(resolved) ?: resolved
+                    if (isPortalSessionExpiredUrl(nextUrl)) {
+                        if (isEamsMainFrame) {
+                            RequestLog.record("PortalProxy redirect -> session expired (${RequestLog.sanitizeUrl(nextUrl)})")
+                            onSessionExpired()
+                            return emptyHtmlResponse()
+                        }
+                        return null
+                    }
+                    currentUrl = nextUrl
                     continue
                 }
                 val bytes = resp.body?.bytes() ?: ByteArray(0)
+                if (isEamsMainFrame && (resp.code == 401 || resp.code == 403)) {
+                    RequestLog.record("PortalProxy HTTP ${resp.code} -> session expired (${RequestLog.sanitizeUrl(currentUrl)})")
+                    onSessionExpired()
+                    return emptyHtmlResponse()
+                }
+                if (!isEamsMainFrame && (resp.code == 401 || resp.code == 403)) {
+                    return null
+                }
+                val mime = mimeForUrl(currentUrl, resp.header("Content-Type"))
+                if (isEamsMainFrame &&
+                    mime.contains("html", ignoreCase = true) &&
+                    looksLikePortalLoginHtml(String(bytes, Charsets.UTF_8))
+                ) {
+                    RequestLog.record("PortalProxy HTML -> session expired (${RequestLog.sanitizeUrl(currentUrl)})")
+                    onSessionExpired()
+                    return emptyHtmlResponse()
+                }
                 if (!resp.isSuccessful) {
                     RequestLog.record("PortalProxy HTTP ${resp.code} (${RequestLog.sanitizeUrl(currentUrl)})")
                 }
-                val mime = mimeForUrl(currentUrl, resp.header("Content-Type"))
                 val encoding = if (mime.startsWith("text/") || mime == "application/javascript") "UTF-8" else null
                 return WebResourceResponse(mime, encoding, resp.code, resp.message.ifBlank { "OK" }, emptyMap(), ByteArrayInputStream(bytes))
             }
@@ -813,10 +873,19 @@ private fun proxyPortalRequest(request: WebResourceRequest): WebResourceResponse
 /** Full EAMS web UI for everything the native screens do not cover (选课、评教 …). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PortalScreen(onClose: () -> Unit) {
+fun PortalScreen(onClose: () -> Unit, onSessionExpired: () -> Unit = {}) {
     val ctx = LocalContext.current
     var progress by remember { mutableIntStateOf(0) }
     var title by remember { mutableStateOf("网页版教务") }
+    val expiredFired = remember { AtomicBoolean(false) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val triggerExpired: () -> Unit = remember(onSessionExpired) {
+        {
+            if (expiredFired.compareAndSet(false, true)) {
+                mainHandler.post { onSessionExpired() }
+            }
+        }
+    }
     val webView = remember {
         CookieManager.getInstance().flush()
         WebView(ctx).apply {
@@ -834,9 +903,14 @@ fun PortalScreen(onClose: () -> Unit) {
             }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                    proxyPortalRequest(request) ?: super.shouldInterceptRequest(view, request)
+                    proxyPortalRequest(request, triggerExpired) ?: super.shouldInterceptRequest(view, request)
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val raw = request.url?.toString()
+                    if (request.isForMainFrame && isPortalSessionExpiredUrl(raw)) {
+                        RequestLog.record("Portal override -> session expired (${RequestLog.sanitizeUrl(raw)})")
+                        triggerExpired()
+                        return true
+                    }
                     val rewritten = rewriteJwcDirectToAtrust(raw)
                     if (rewritten != null) {
                         RequestLog.record("Portal rewrite -> ${RequestLog.sanitizeUrl(rewritten)}")
@@ -847,16 +921,16 @@ fun PortalScreen(onClose: () -> Unit) {
                 }
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
-                    val u = url.orEmpty()
-                    if (Uri.parse(u).host.equals(Eams.ATRUST_HOST, ignoreCase = true) && u.contains("app_center")) {
-                        view.postDelayed({ view.loadUrl(Eams.CAS_JWC_SSO) }, 600)
+                    if (isPortalSessionExpiredUrl(url)) {
+                        RequestLog.record("Portal history -> session expired (${RequestLog.sanitizeUrl(url)})")
+                        triggerExpired()
                     }
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
                     view.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { title = it }
-                    val u = url.orEmpty()
-                    if (Uri.parse(u).host.equals(Eams.ATRUST_HOST, ignoreCase = true) && u.contains("app_center")) {
-                        view.postDelayed({ view.loadUrl(Eams.CAS_JWC_SSO) }, 600)
+                    if (isPortalSessionExpiredUrl(url)) {
+                        RequestLog.record("Portal finished -> session expired (${RequestLog.sanitizeUrl(url)})")
+                        triggerExpired()
                     }
                 }
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -879,6 +953,7 @@ fun PortalScreen(onClose: () -> Unit) {
                 title = { Text(title, maxLines = 1) },
                 navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = {
+                    TextButton(onClick = { triggerExpired() }) { Text("重新登录") }
                     TextButton(onClick = { webView.loadUrl(Eams.HOME) }) { Text("首页") }
                     IconButton(onClick = { webView.reload() }) { Icon(Icons.Default.Refresh, "刷新") }
                 },

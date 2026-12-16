@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,10 +59,17 @@ import com.zichen.yueams.App
 fun ProfileScreen(vm: AppViewModel, onOpenPortal: () -> Unit, onOpenScheduleSettings: () -> Unit) {
     val profile by vm.profile.collectAsState()
     val plan by vm.plan.collectAsState()
-    val syncMessage by vm.syncMessage.collectAsState()
+    val updateState by vm.updateState.collectAsState()
     val ctx = LocalContext.current
     var showDetail by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(updateState.statusMessage) {
+        updateState.statusMessage?.let { msg ->
+            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            vm.clearUpdateStatusMessage()
+        }
+    }
 
     val infoMap = remember(profile.data) { profile.data.orEmpty().toMap() }
     val name = infoMap["姓名"].orEmpty()
@@ -74,22 +82,14 @@ fun ProfileScreen(vm: AppViewModel, onOpenPortal: () -> Unit, onOpenScheduleSett
             TopAppBar(
                 title = { Text("我的") },
                 actions = {
-                    IconButton(onClick = { vm.refreshProfile() }) { Icon(Icons.Default.Refresh, "刷新学籍") }
+                    IconButton(onClick = { vm.refreshAllCache() }) { Icon(Icons.Default.Refresh, "刷新全部数据") }
                 },
             )
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (profile.loading || plan.loading || syncMessage != null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (syncMessage != null) {
-                Text(
-                    syncMessage!!,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-            LoadNotice(profile) { vm.refreshProfile() }
+            if (profile.loading || plan.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            LoadNotice(profile) { vm.refreshAllCache() }
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -159,7 +159,7 @@ fun ProfileScreen(vm: AppViewModel, onOpenPortal: () -> Unit, onOpenScheduleSett
                             ActionRow(
                                 icon = Icons.Default.Refresh,
                                 title = "刷新缓存数据",
-                                subtitle = "手动按安全间隔同步课表、成绩、考试与学籍（启动默认不联网）",
+                                subtitle = "一键按安全间隔同步课表、成绩、历史成绩、考试与学籍（启动默认不联网）",
                                 onClick = { vm.refreshAllCache() },
                                 tint = MaterialTheme.colorScheme.primary,
                             )
@@ -190,6 +190,13 @@ fun ProfileScreen(vm: AppViewModel, onOpenPortal: () -> Unit, onOpenScheduleSett
                                 title = "查看使用向导",
                                 subtitle = "重新浏览离线说明、双层登录与自习快捷设置",
                                 onClick = { vm.reopenOnboarding() },
+                            )
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                            ActionRow(
+                                icon = Icons.Default.Info,
+                                title = "检查更新",
+                                subtitle = if (updateState.checking) "正在检查云端更新…" else "当前版本 v${vm.currentVersionName} · 点击检查新版",
+                                onClick = { vm.checkForUpdates(manual = true) },
                             )
                             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                             ActionRow(
