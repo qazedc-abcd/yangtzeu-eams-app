@@ -310,4 +310,93 @@ class CourseAdjustmentTest {
         )
         assertEquals(40 * 60_000L, delay)
     }
+
+    @Test
+    fun customWeeksExtendsOfficialCourseAndAppliesCustomTimeAndDeselectedWeeks() {
+        val official = activity("编译原理", "09", "东12教301", activeWeeks = 12..18, slots = mutableListOf(0 to 2))
+        val blocks = CourseTableData(5, listOf(official), null).blocks()
+
+        // Extend 12..18 -> 12..19 with custom clock 13:30-15:10
+        val extendAdj = CourseAdjustment(
+            id = "cw1",
+            courseName = "编译原理",
+            lessonNo = "09",
+            fromWeek = 12,
+            sourceDay = 0,
+            sourceStartUnit = 2,
+            sourceEndUnit = 2,
+            scope = AdjustmentScope.CUSTOM_WEEKS,
+            action = AdjustmentAction.MOVE,
+            targetDay = 0,
+            targetStartUnit = 2,
+            targetEndUnit = 2,
+            targetRoom = "东12教502",
+            customWeeks = (12..19).toSet(),
+            customStartTime = "13:30",
+            customEndTime = "15:10",
+            createdAt = 1L,
+        )
+
+        assertTrue(CourseAdjustmentEngine.resolveBlocksForWeek(blocks, 11, listOf(extendAdj)).isEmpty())
+        val w19 = CourseAdjustmentEngine.resolveBlocksForWeek(blocks, 19, listOf(extendAdj))
+        assertEquals(1, w19.size)
+        assertTrue(w19[0].isAdjusted)
+        assertEquals("12-19周", w19[0].activity.weekText)
+        assertEquals("东12教502", w19[0].activity.room)
+        assertTrue(w19[0].hasCustomTime)
+        assertEquals("13:30", w19[0].customStartTime)
+        assertEquals("15:10", w19[0].customEndTime)
+        assertTrue(w19[0].originalSummary!!.contains("12-18周"))
+        assertEquals(19, CourseAdjustmentEngine.maxAdjustedWeek(listOf(extendAdj)))
+
+        // Deselect week 15 -> week 15 becomes empty while 14 and 19 remain active
+        val skipWeek15 = extendAdj.copy(customWeeks = (12..19).toSet() - 15)
+        assertTrue(CourseAdjustmentEngine.resolveBlocksForWeek(blocks, 15, listOf(skipWeek15)).isEmpty())
+        assertEquals(1, CourseAdjustmentEngine.resolveBlocksForWeek(blocks, 14, listOf(skipWeek15)).size)
+        assertEquals(1, CourseAdjustmentEngine.resolveBlocksForWeek(blocks, 19, listOf(skipWeek15)).size)
+        assertTrue(CourseAdjustmentEngine.describe(extendAdj).contains("13:30-15:10"))
+    }
+
+    @Test
+    fun customCourseHelpersClockInferenceEveningConflictAndMaxWeekWork() {
+        val config = ScheduleConfig()
+        assertEquals(2 to 2, CourseAdjustmentEngine.inferUnitRangeFromClock("13:30", "15:10", config))
+        assertEquals(2 to 2, CourseAdjustmentEngine.inferUnitRangeFromClock("12:30", "13:40", config))
+        assertEquals(0 to 1, CourseAdjustmentEngine.inferUnitRangeFromClock("09:00", "11:00", config))
+        assertEquals(0 to 0, CourseAdjustmentEngine.inferUnitRangeFromClock("07:00", "07:45", config))
+        assertEquals(4 to 4, CourseAdjustmentEngine.inferUnitRangeFromClock("18:30", "20:00", config))
+        assertEquals(4 to 4, CourseAdjustmentEngine.inferUnitRangeFromClock("21:00", "22:00", config))
+
+        val lunchCourse = CustomCourse(
+            id = "c_lunch",
+            courseName = "科研讨论",
+            room = "实验楼204",
+            teachers = "李老师",
+            weeks = setOf(1, 3, 21),
+            day = 2,
+            startUnit = 2,
+            endUnit = 2,
+            customStartTime = "12:30",
+            customEndTime = "13:40",
+        )
+        val lunchBlock = lunchCourse.toCourseBlock()
+        assertTrue(lunchBlock.isCustomCourse)
+        assertEquals("c_lunch", lunchBlock.customCourseId)
+        assertTrue(lunchBlock.hasCustomTime)
+        assertEquals(setOf(1, 3, 21), booleanArrayToWeekSet(lunchBlock.activity.weeks))
+        assertFalse(config.eveningConflictsWith(listOf(lunchBlock)))
+
+        val eveningCustom = CustomCourse(
+            id = "c_eve",
+            courseName = "英语角",
+            weeks = setOf(2),
+            day = 2,
+            startUnit = 3, // Even if grid unit is 3, custom time 18:30-20:00 overlaps 19:00-21:00 evening study
+            endUnit = 3,
+            customStartTime = "18:30",
+            customEndTime = "20:00",
+        )
+        assertTrue(config.eveningConflictsWith(listOf(eveningCustom.toCourseBlock())))
+        assertEquals(21, CourseAdjustmentEngine.maxAdjustedWeek(emptyList(), listOf(lunchCourse, eveningCustom)))
+    }
 }

@@ -104,11 +104,22 @@ class Prefs(context: Context) {
         }.apply()
     }
 
+    /** Per-semester user-created custom courses. */
+    fun customCourses(semesterId: String): List<CustomCourse> =
+        CourseAdjustmentEngine.customCoursesFromJson(sp.getString("custom_course_$semesterId", null))
+
+    fun setCustomCourses(semesterId: String, list: List<CustomCourse>) {
+        sp.edit().apply {
+            if (list.isEmpty()) remove("custom_course_$semesterId")
+            else putString("custom_course_$semesterId", CourseAdjustmentEngine.customCoursesToJson(list))
+        }.apply()
+    }
+
     /** Clears per-account selection pointers and course adjustments without wiping global schedule/holiday prefs. */
     fun clearAccountState() {
         val editor = sp.edit().remove("ids").remove("semesterId")
         sp.all.keys
-            .filter { it.startsWith("exambatch_sel_") || it.startsWith("course_adj_") }
+            .filter { it.startsWith("exambatch_sel_") || it.startsWith("course_adj_") || it.startsWith("custom_course_") }
             .forEach { editor.remove(it) }
         editor.apply()
     }

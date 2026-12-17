@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -139,7 +140,7 @@ private fun MainRoot(vm: AppViewModel = viewModel()) {
                     }
                 },
             ) { pad ->
-                Column(Modifier.padding(pad).fillMaxSize()) {
+                Column(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize()) {
                     if (sessionExpired) {
                         Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
                             Row(

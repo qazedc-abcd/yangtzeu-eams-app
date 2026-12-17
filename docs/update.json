@@ -1,11 +1,11 @@
 {
-  "versionCode": 28,
-  "versionName": "0.9.0",
-  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.0-release.apk",
-  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v0.9.0/yangtzeu-eams-v0.9.0-release.apk",
-  "sha256": "d95c305367d3440894b18f307727854061d1fe556c5fd563241e2c5a6913d3a2",
-  "sizeBytes": 1916596,
-  "releaseNotes": "1. 新增云端检查更新与安装包下载（SHA-256 校验、FileProvider 一键安装、云端公告支持）\n2. 统一全页面顶部刷新入口：点击刷新一键按安全间隔同步全部 6 项教务数据，遇会话过期自动中断\n3. 优化完整网页版教务掉线体验：拦截过期跳转并引导重登，登录完成后自动回到网页版教务",
+  "versionCode": 30,
+  "versionName": "0.9.1",
+  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.1-release.apk",
+  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v0.9.1/yangtzeu-eams-v0.9.1-release.apk",
+  "sha256": "82f0eeeda534baede5991db0a45961aca9ff0b34ba0db5fc5f43e0077186a397",
+  "sizeBytes": 2020807,
+  "releaseNotes": "1. 支持自定义新增课程、自定义课程时间\n2. 修复了在部分系统下无法占用全部屏幕的 Bug",
   "forceUpdate": false,
   "minSupportedVersionCode": 0,
   "notice": {

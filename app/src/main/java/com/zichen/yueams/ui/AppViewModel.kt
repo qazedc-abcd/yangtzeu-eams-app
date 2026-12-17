@@ -9,6 +9,7 @@ import com.zichen.yueams.data.AdjustmentAction
 import com.zichen.yueams.data.AdjustmentScope
 import com.zichen.yueams.data.CourseAdjustment
 import com.zichen.yueams.data.CourseTableData
+import com.zichen.yueams.data.CustomCourse
 import com.zichen.yueams.data.DayOverride
 import com.zichen.yueams.data.ExamBatch
 import com.zichen.yueams.data.GradeHistory
@@ -134,6 +135,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _courseAdjustments = MutableStateFlow<List<CourseAdjustment>>(emptyList())
     val courseAdjustments: StateFlow<List<CourseAdjustment>> = _courseAdjustments.asStateFlow()
 
+    private val _customCourses = MutableStateFlow<List<CustomCourse>>(emptyList())
+    val customCourses: StateFlow<List<CustomCourse>> = _customCourses.asStateFlow()
+
     private val _updateState = MutableStateFlow(UpdateState())
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
@@ -191,6 +195,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _semesters.value = null
         _semesterId.value = null
         _courseAdjustments.value = emptyList()
+        _customCourses.value = emptyList()
     }
 
     /** Isolates previous account's offline files & in-memory data when switching accounts. */
@@ -333,8 +338,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun setSemesterInternal(id: String?) {
         _semesterId.value = id
         prefs.semesterId = id
-        _termStart.value = prefs.termStart(id ?: DEFAULT_TERM_KEY)
-        _courseAdjustments.value = prefs.courseAdjustments(id ?: DEFAULT_TERM_KEY)
+        val key = id ?: DEFAULT_TERM_KEY
+        _termStart.value = prefs.termStart(key)
+        _courseAdjustments.value = prefs.courseAdjustments(key)
+        _customCourses.value = prefs.customCourses(key)
     }
 
     // ------------------------------------------------------------------ generic loader
@@ -372,6 +379,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val key = _semesterId.value ?: DEFAULT_TERM_KEY
         _termStart.value = prefs.termStart(key)
         _courseAdjustments.value = prefs.courseAdjustments(key)
+        _customCourses.value = prefs.customCourses(key)
         loadFromCacheForSemester()
         fromCache(history, KEY_HISTORY, EamsParser::parseGradeHistory)
         fromCache(profile, KEY_PROFILE) { EamsParser.parseKeyValues(it) }
@@ -780,6 +788,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ) {
                 val rebased = incoming.copy(
                     id = old.id,
+                    courseName = old.courseName,
+                    lessonNo = old.lessonNo,
+                    teachers = old.teachers,
                     fromWeek = old.fromWeek,
                     sourceDay = old.sourceDay,
                     sourceStartUnit = old.sourceStartUnit,
@@ -791,12 +802,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     rebased.targetDay == old.sourceDay &&
                     rebased.targetStartUnit == old.sourceStartUnit &&
                     rebased.targetEndUnit == old.sourceEndUnit &&
-                    (rebased.targetRoom.isBlank() || rebased.targetRoom == originalRoom)
+                    (rebased.targetRoom.isBlank() || rebased.targetRoom == originalRoom) &&
+                    rebased.customStartTime.isBlank() &&
+                    rebased.customEndTime.isBlank() &&
+                    rebased.targetCourseName.isBlank() &&
+                    rebased.targetTeachers.isBlank()
                 if (backToOrigin) {
                     current.filterNot { it.id == old.id }
                 } else {
                     current.map { if (it.id == old.id) rebased else it }
                 }
+            } else if (old != null &&
+                incoming.scope == AdjustmentScope.CUSTOM_WEEKS &&
+                (old.scope == AdjustmentScope.CUSTOM_WEEKS || old.scope == AdjustmentScope.THIS_AND_FUTURE_WEEKS)
+            ) {
+                val rebased = incoming.copy(
+                    id = old.id,
+                    courseName = old.courseName,
+                    lessonNo = old.lessonNo,
+                    teachers = old.teachers,
+                    fromWeek = old.fromWeek,
+                    sourceDay = old.sourceDay,
+                    sourceStartUnit = old.sourceStartUnit,
+                    sourceEndUnit = old.sourceEndUnit,
+                    createdAt = old.createdAt,
+                )
+                current.map { if (it.id == old.id) rebased else it }
             } else {
                 current + newItems
             }
@@ -820,6 +851,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val key = _semesterId.value ?: DEFAULT_TERM_KEY
         prefs.setCourseAdjustments(key, emptyList())
         _courseAdjustments.value = emptyList()
+        if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
+    }
+
+    fun saveCustomCourses(items: List<CustomCourse>) {
+        if (items.isEmpty()) return
+        val key = _semesterId.value ?: DEFAULT_TERM_KEY
+        val next = _customCourses.value.toMutableList()
+        for (item in items) {
+            val idx = next.indexOfFirst { it.id == item.id }
+            if (idx >= 0) next[idx] = item else next += item
+        }
+        prefs.setCustomCourses(key, next)
+        _customCourses.value = next
+        if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
+    }
+
+    fun saveCustomCourse(item: CustomCourse) = saveCustomCourses(listOf(item))
+
+    fun deleteCustomCourse(id: String) {
+        val key = _semesterId.value ?: DEFAULT_TERM_KEY
+        val nextCourses = _customCourses.value.filterNot { it.id == id }
+        val nextAdj = _courseAdjustments.value.filterNot { it.lessonNo == "custom:$id" }
+        prefs.setCustomCourses(key, nextCourses)
+        _customCourses.value = nextCourses
+        if (nextAdj.size != _courseAdjustments.value.size) {
+            prefs.setCourseAdjustments(key, nextAdj)
+            _courseAdjustments.value = nextAdj
+        }
         if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
     }
 

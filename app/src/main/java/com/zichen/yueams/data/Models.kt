@@ -28,7 +28,14 @@ data class CourseBlock(
     val isAdjusted: Boolean = false,
     val adjustmentId: String? = null,
     val originalSummary: String? = null,
-)
+    val customStartTime: String? = null,
+    val customEndTime: String? = null,
+    val isCustomCourse: Boolean = false,
+    val customCourseId: String? = null,
+) {
+    val hasCustomTime: Boolean
+        get() = !customStartTime.isNullOrBlank() && !customEndTime.isNullOrBlank()
+}
 
 data class CourseTableData(
     val unitCount: Int,
@@ -89,3 +96,14 @@ fun compressWeeks(weeks: BooleanArray): String {
     flush()
     return ranges.joinToString(",") + "周"
 }
+
+fun weeksToBooleanArray(weeks: Collection<Int>): BooleanArray {
+    val clean = weeks.filter { it in 1..52 }
+    val max = clean.maxOrNull() ?: 0
+    val arr = BooleanArray(max + 1)
+    for (w in clean) arr[w] = true
+    return arr
+}
+
+fun booleanArrayToWeekSet(weeks: BooleanArray): Set<Int> =
+    weeks.indices.filter { it > 0 && weeks[it] }.toSortedSet()

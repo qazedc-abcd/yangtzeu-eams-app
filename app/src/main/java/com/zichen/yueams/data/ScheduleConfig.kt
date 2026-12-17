@@ -48,6 +48,18 @@ data class ScheduleConfig(
         return period.start to period.end
     }
 
+    /** Resolves effective (start, end) "HH:mm" strings for [b], preferring custom time over period time. */
+    fun resolveBlockClock(b: CourseBlock): Pair<String, String>? {
+        if (b.hasCustomTime) {
+            val s = normalizeTime(b.customStartTime!!)
+            val e = normalizeTime(b.customEndTime!!)
+            if (s != null && e != null) return s to e
+        }
+        val sp = periods.getOrNull(b.startUnit)?.start ?: return null
+        val ep = periods.getOrNull(b.endUnit)?.end ?: return null
+        return sp to ep
+    }
+
     /**
      * Checks whether an evening study block conflicts with any scheduled course on the same day.
      * In YangtzeU, evening study (19:00-21:00) overlaps with Period 5 (unit index 4, 19:00-20:35).
@@ -57,8 +69,9 @@ data class ScheduleConfig(
         val eEnd = parseMinutes(eveningStudy.end)
         for (b in dayBlocks) {
             if (eStart != null && eEnd != null) {
-                val pStart = periods.getOrNull(b.startUnit)?.let { parseMinutes(it.start) }
-                val pEnd = periods.getOrNull(b.endUnit)?.let { parseMinutes(it.end) }
+                val clock = resolveBlockClock(b)
+                val pStart = clock?.first?.let { parseMinutes(it) }
+                val pEnd = clock?.second?.let { parseMinutes(it) }
                 if (pStart != null && pEnd != null) {
                     if (pStart < eEnd && eStart < pEnd) return true
                     continue

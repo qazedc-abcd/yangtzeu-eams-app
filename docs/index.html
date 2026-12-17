@@ -559,7 +559,6 @@
         <nav class="nav-links">
           <a href="#showcase">实机展示</a>
           <a href="#features">核心特性</a>
-          <a href="#changelog">v0.9.0 更新</a>
           <a href="#permission-guide">胶囊权限</a>
           <a href="#download">下载与发布</a>
         </nav>
@@ -576,16 +575,16 @@
   <main class="container">
     <section class="hero">
       <div>
-        <div class="pill">v0.9.0 · Kotlin + Jetpack Compose · Material 3 · 开源免费</div>
+        <div class="pill">v0.9.1 · Kotlin + Jetpack Compose · Material 3 · 开源免费</div>
         <h1>专为长江大学打造的<br />轻量离线原生教务客户端</h1>
         <p class="lead">
-          深度适配深信服 aTrust 单点登录与树维 EAMS 教务系统。启动零网络请求、夜间服务器关闭也能秒查课表，支持 5 大节作息、早晚自习规则、法定节假日调休、Android 16 实时动态通知胶囊，以及云端检查更新与全量一键同步。
+          深度适配深信服 aTrust 单点登录与树维 EAMS 教务系统。启动零网络请求、夜间服务器关闭也能秒查课表，支持 5 大节作息、自由增改周次与自建日程、自定义任意时间段、早晚自习与法定节假日调休、Android 16 实时动态通知胶囊，以及全量同步与云端更新。
         </p>
         <div class="cta-group">
-          <a class="btn btn-primary" href="https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.0-release.apk" target="_blank" rel="noopener noreferrer">
-            立即下载 v0.9.0 APK
+          <a class="btn btn-primary" href="https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.1-release.apk" target="_blank" rel="noopener noreferrer">
+            立即下载 v0.9.1 APK
           </a>
-          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.0" target="_blank" rel="noopener noreferrer">
+          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.1" target="_blank" rel="noopener noreferrer">
             GitHub Releases
           </a>
           <a class="btn btn-secondary" href="https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug" target="_blank" rel="noopener noreferrer">
@@ -596,7 +595,7 @@
           </a>
         </div>
         <div class="meta-tags">
-          <span>最新版本 <strong>v0.9.0</strong></span>
+          <span>最新版本 <strong>v0.9.1</strong></span>
           <span>系统要求 <strong>Android 8.0+ (API 26)</strong></span>
           <span>动态胶囊适配 <strong>Android 16 (API 36)</strong></span>
         </div>
@@ -690,62 +689,53 @@
     <section id="features">
       <div class="section-head">
         <h2>核心特性</h2>
-        <p>围绕长江大学实际教学与校园网络环境打磨的 6 项核心能力</p>
+        <p>围绕长江大学实际教学、个人日程与校园网络环境打磨的 9 项核心能力</p>
       </div>
       <div class="grid-3">
         <article class="card">
           <div class="card-icon">01</div>
           <h3>aTrust 单点免密直达</h3>
-          <p>完整保留学校统一身份认证与短信二次验证，通过 <code>/eams/localLogin.action</code> 单点直达教务；备用独立登录支持 Android Keystore（AES-GCM）本地加密保存密码。</p>
+          <p>完整保留学校统一身份认证与短信二次验证，单点直达教务；备用独立登录支持 Android Keystore（AES-GCM）本地加密保存密码。</p>
         </article>
         <article class="card">
           <div class="card-icon">02</div>
-          <h3>离线优先与新鲜度提示</h3>
-          <p>启动零网络请求，不触发「请不要过快点击」风控；23:00 后停服或断网也能秒查课表，常驻显示同步时间并支持跨日自动刷新，解析异常时不破坏既有离线缓存。</p>
+          <h3>离线优先与安全缓存</h3>
+          <p>启动零网络请求，23:00 后停服或无网也能秒查课表；常驻显示同步时间并支持跨日自动刷新，解析异常时不破坏既有离线缓存。</p>
         </article>
         <article class="card">
           <div class="card-icon">03</div>
-          <h3>1:1 对齐 5 大节与拖拽调课</h3>
-          <p>内置长江大学标准 5 大节作息（08:00 至 20:35）并全部支持自定义；支持<strong>长按课程方块拖动调课</strong>与手动编辑，可选「仅换本周」或「以后都换」，支持跨周、改教室、两课互换与停课，并全链路同步通知。</p>
+          <h3>紧凑 5 大节课表与拖拽调课</h3>
+          <p>顶栏紧贴状态栏以最大化课表可视面积；内置标准 5 大节作息，支持<strong>长按卡片拖动调课</strong>、跨周移动、两课一键互换、停课与随时恢复原课。</p>
         </article>
         <article class="card">
           <div class="card-icon">04</div>
-          <h3>早晚自习智能排期</h3>
-          <p>早自习支持「早八有课自动沿用早八教室」，晚自习在当晚有正式课程时自动隐藏；时间、生效星期与教室均可按天覆盖。</p>
+          <h3>自由增改周次与自建课程</h3>
+          <p>支持将任意已有课程自由扩展或调整教学周次（如 12–18 周延长至 12–19 周、单双周调整）；点击任意空白格或顶栏 <code>+</code> 即可在任意时段添加自建课程与日程，刷新教务缓存不丢失。</p>
         </article>
         <article class="card">
           <div class="card-icon">05</div>
-          <h3>节假日与调休换课</h3>
-          <p>接入开源中国法定节假日库（<code>NateScarlet/holiday-cn</code>），自动标注放假与补班日，支持指定某天按指定日期或星期课表上课，全链路联动通知。</p>
+          <h3>支持任意自定义时间段</h3>
+          <p>所有课程与自建事项均可突破固定大节时间限制，通过安卓原生圆盘时间选择器设定任意起止时间（<code>HH:mm</code>），按时间轴比例定位展示并全链路联动提醒。</p>
         </article>
         <article class="card">
           <div class="card-icon">06</div>
-          <h3>成绩、考试与内置网页教务</h3>
-          <p>全页面统一顶部刷新入口一键 6 步全量同步（含全部历史成绩、进度条与过期短路保护）；内置网页教务剥离 <code>X-Requested-With</code> 头并支持掉线无缝重登。</p>
-        </article>
-      </div>
-    </section>
-
-    <section id="changelog">
-      <div class="section-head">
-        <h2>v0.9.0 更新日志</h2>
-        <p>聚焦云端更新、全量同步体验与网页版教务稳定性提升</p>
-      </div>
-      <div class="grid-3">
-        <article class="card">
-          <div class="card-icon">新</div>
-          <h3>云端检查更新与远程公告</h3>
-          <p>支持主节点 <code>upd.yujwc.zichenccc.cn</code> 与 GitHub Pages（<code>yujwc.zichenccc.cn/update.json</code>）自动回退检查，下载后强制校验 SHA-256 摘要并通过 <code>FileProvider</code> 应用内一键安装。</p>
+          <h3>早晚自习智能排期</h3>
+          <p>早自习支持「早八有课自动沿用早八教室」，晚自习在与晚间正式或自定义时间课程冲突时自动礼让隐藏；时间、星期与教室均可按天覆盖。</p>
         </article>
         <article class="card">
-          <div class="card-icon">快</div>
-          <h3>全页面一键全量 6 步同步</h3>
-          <p>统一各页面顶部刷新入口，按安全间隔依次同步课表、学期/全部历史成绩、考试安排、学籍与培养计划，配合全局进度条与登录态失效短路中断保护。</p>
+          <div class="card-icon">07</div>
+          <h3>法定节假日与调休换课</h3>
+          <p>接入开源中国法定节假日库（<code>NateScarlet/holiday-cn</code>），自动标注放假与补班日，支持指定某天按特定日期或星期课表上课。</p>
         </article>
         <article class="card">
-          <div class="card-icon">稳</div>
-          <h3>完整网页版教务掉线无缝重登</h3>
-          <p>内置网页版教务自动拦截登录态失效跳转并引导重新认证，重登完成后自动回到网页版教务继续选课、评教等操作。</p>
+          <div class="card-icon">08</div>
+          <h3>实时动态通知胶囊</h3>
+          <p>课前 20 分钟、考前 60 分钟精准触发，胶囊优先展示教室与考场座位；适配 Android 16 Live Updates（流体云 / 原子胶囊 / 焦点通知）并支持低版本平滑回落。</p>
+        </article>
+        <article class="card">
+          <div class="card-icon">09</div>
+          <h3>全量同步、网页教务与云端更新</h3>
+          <p>全页面一键 6 步同步课表、历史成绩绩点、考场与学籍；内置完整网页教务支持掉线无缝重登；主备双源检查更新并强制校验 SHA-256 一键安装。</p>
         </article>
       </div>
     </section>
@@ -753,17 +743,17 @@
     <section id="download">
       <div class="download-panel">
         <div>
-          <h2>获取 v0.9.0 安装包与开源代码</h2>
+          <h2>获取 v0.9.1 安装包与开源代码</h2>
           <p>
-            支持直接下载 v0.9.0 正式签名 APK（<code>SHA-256: d95c3053...913d3a2</code>）、前往 GitHub Releases 查看完整发布说明，或通过中国移动云盘备用下载。
+            支持直接下载 v0.9.1 正式签名 APK（<code>SHA-256: 82f0eeed...7186a397</code>）、前往 GitHub Releases 查看完整发布说明，或通过中国移动云盘备用下载。
           </p>
         </div>
         <div class="cta-group" style="margin-bottom: 0;">
-          <a class="btn btn-primary" href="https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.0-release.apk" target="_blank" rel="noopener noreferrer">
-            下载 v0.9.0 APK
+          <a class="btn btn-primary" href="https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.1-release.apk" target="_blank" rel="noopener noreferrer">
+            下载 v0.9.1 APK
           </a>
-          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.0" target="_blank" rel="noopener noreferrer">
-            GitHub Releases (v0.9.0)
+          <a class="btn btn-secondary" href="https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.1" target="_blank" rel="noopener noreferrer">
+            GitHub Releases (v0.9.1)
           </a>
           <a class="btn btn-secondary" href="https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug" target="_blank" rel="noopener noreferrer">
             云盘备用下载

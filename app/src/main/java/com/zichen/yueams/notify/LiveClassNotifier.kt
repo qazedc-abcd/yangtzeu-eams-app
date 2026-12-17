@@ -21,6 +21,7 @@ import com.zccc.yu.jwc.R
 import com.zichen.yueams.App
 import com.zichen.yueams.data.CourseAdjustment
 import com.zichen.yueams.data.CourseTableData
+import com.zichen.yueams.data.CustomCourse
 import com.zichen.yueams.data.DayOverride
 import com.zichen.yueams.data.HolidayDay
 import com.zichen.yueams.data.HolidayScheduler
@@ -158,6 +159,7 @@ object LiveClassNotifier {
         overrides: Map<String, DayOverride> = emptyMap(),
         autoSkipHoliday: Boolean = true,
         adjustments: List<CourseAdjustment> = emptyList(),
+        customCourses: List<CustomCourse> = emptyList(),
         today: LocalDate = LocalDate.now(),
         now: LocalTime = LocalTime.now(),
     ): LiveClassSnapshot? {
@@ -165,7 +167,7 @@ object LiveClassNotifier {
         val dayIndex = today.dayOfWeek.value - 1 // 0 = Mon .. 6 = Sun
         val nowMin = now.hour * 60 + now.minute
 
-        val allBlocks = data?.blocks().orEmpty()
+        val allBlocks = data?.blocks().orEmpty() + customCourses.map { it.toCourseBlock() }
         val effective = HolidayScheduler.resolveDay(
             date = today,
             week = currentWeek ?: 1,
@@ -185,13 +187,12 @@ object LiveClassNotifier {
         data class Slot(val title: String, val room: String, val startMin: Int, val endMin: Int, val sText: String, val eText: String, val isStudy: Boolean)
         val slots = mutableListOf<Slot>()
 
-        // 1. Official classes (already mapped for makeup/swap days)
+        // 1. Official & custom classes (already mapped for makeup/swap days)
         for (b in dayBlocks) {
-            val sPeriod = config.periods.getOrNull(b.startUnit) ?: continue
-            val ePeriod = config.periods.getOrNull(b.endUnit) ?: continue
-            val sm = ScheduleConfig.parseMinutes(sPeriod.start) ?: continue
-            val em = ScheduleConfig.parseMinutes(ePeriod.end) ?: continue
-            slots += Slot(b.activity.courseName, b.activity.room, sm, em, sPeriod.start, ePeriod.end, false)
+            val (sText, eText) = config.resolveBlockClock(b) ?: continue
+            val sm = ScheduleConfig.parseMinutes(sText) ?: continue
+            val em = ScheduleConfig.parseMinutes(eText) ?: continue
+            slots += Slot(b.activity.courseName, b.activity.room, sm, em, sText, eText, false)
         }
 
         // 2. Morning study
@@ -332,6 +333,7 @@ object LiveClassNotifier {
         overrides: Map<String, DayOverride> = emptyMap(),
         autoSkipHoliday: Boolean = true,
         adjustments: List<CourseAdjustment> = emptyList(),
+        customCourses: List<CustomCourse> = emptyList(),
         today: LocalDate = LocalDate.now(),
         now: LocalTime = LocalTime.now(),
     ): Long {
@@ -357,7 +359,7 @@ object LiveClassNotifier {
 
         // 2. Upcoming class / study reminder boundaries (20 min before start, and start time)
         val dayIndex = today.dayOfWeek.value - 1
-        val allBlocks = data?.blocks().orEmpty()
+        val allBlocks = data?.blocks().orEmpty() + customCourses.map { it.toCourseBlock() }
         val effective = HolidayScheduler.resolveDay(
             date = today,
             week = currentWeek ?: 1,
@@ -371,8 +373,8 @@ object LiveClassNotifier {
         )
         if (!effective.isHolidayOff) {
             for (b in effective.blocks) {
-                val sp = config.periods.getOrNull(b.startUnit) ?: continue
-                val sm = ScheduleConfig.parseMinutes(sp.start) ?: continue
+                val (sText, _) = config.resolveBlockClock(b) ?: continue
+                val sm = ScheduleConfig.parseMinutes(sText) ?: continue
                 val remindMin = (sm - PRE_CLASS_MINUTES).coerceAtLeast(0)
                 if (remindMin > nowMin) candidates += remindMin
                 if (sm > nowMin) candidates += sm
@@ -427,6 +429,7 @@ object LiveClassNotifier {
         val overrides = app.prefs.dayOverrides.associateBy { it.date }
         val autoSkip = app.prefs.autoSkipHoliday
         val adjustments = app.prefs.courseAdjustments(sid ?: "default")
+        val customCourses = app.prefs.customCourses(sid ?: "default")
         val snap = computeSnapshot(
             data = data,
             config = app.prefs.scheduleConfig,
@@ -438,6 +441,7 @@ object LiveClassNotifier {
             overrides = overrides,
             autoSkipHoliday = autoSkip,
             adjustments = adjustments,
+            customCourses = customCourses,
         )
         if (snap == null) {
             cancel(context)
@@ -451,6 +455,7 @@ object LiveClassNotifier {
                 overrides = overrides,
                 autoSkipHoliday = autoSkip,
                 adjustments = adjustments,
+                customCourses = customCourses,
             )
             scheduleNextTick(context, delayMs = delayMs)
             return false

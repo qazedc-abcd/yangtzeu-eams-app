@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,7 +63,10 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +92,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,10 +106,14 @@ import com.zichen.yueams.data.CourseAdjustment
 import com.zichen.yueams.data.CourseAdjustmentEngine
 import com.zichen.yueams.data.CourseBlock
 import com.zichen.yueams.data.CourseTableData
+import com.zichen.yueams.data.CustomCourse
 import com.zichen.yueams.data.DayOverride
 import com.zichen.yueams.data.HolidayDay
 import com.zichen.yueams.data.HolidayScheduler
 import com.zichen.yueams.data.ScheduleConfig
+import com.zichen.yueams.data.booleanArrayToWeekSet
+import com.zichen.yueams.data.compressWeeks
+import com.zichen.yueams.data.weeksToBooleanArray
 import com.zichen.yueams.ui.theme.courseColor
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -130,6 +142,7 @@ private data class DragCourseState(
     val startX: Float,
     val startY: Float,
     val blockWPx: Float,
+    val cardH: Dp,
     val span: Int,
     val totalDx: Float,
     val totalDy: Float,
@@ -138,6 +151,19 @@ private data class DragCourseState(
     val bg: Color,
     val fg: Color,
 )
+
+private sealed interface CustomCourseEditorState {
+    data class Create(
+        val initialDay: Int,
+        val initialStartUnit: Int,
+        val initialEndUnit: Int,
+        val initialWeeks: Set<Int>,
+    ) : CustomCourseEditorState
+
+    data class Edit(
+        val course: CustomCourse,
+    ) : CustomCourseEditorState
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -152,11 +178,15 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val holidays by vm.holidays.collectAsState()
     val overrides by vm.dayOverrides.collectAsState()
     val adjustments by vm.courseAdjustments.collectAsState()
+    val customCourses by vm.customCourses.collectAsState()
     val autoSkipHoliday by vm.autoSkipHoliday.collectAsState()
     val overrideMap = remember(overrides) { overrides.associateBy { it.date } }
     val data = state.data
-    val adjMaxWeek = adjustments.maxOfOrNull { maxOf(it.fromWeek, it.targetWeek) } ?: 1
-    val maxWeek = maxOf(data?.maxWeek ?: 20, adjMaxWeek).coerceIn(1, 30)
+    val adjustedMax = remember(adjustments, customCourses) {
+        CourseAdjustmentEngine.maxAdjustedWeek(adjustments, customCourses)
+    }
+    val effectiveData = data ?: if (customCourses.isNotEmpty()) CourseTableData(5, emptyList(), null) else null
+    val maxWeek = maxOf(effectiveData?.maxWeek ?: 20, adjustedMax, 1).coerceIn(1, 30)
     var today by remember { mutableStateOf(LocalDate.now()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -181,26 +211,50 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     var detail by remember { mutableStateOf<Pair<Int, CourseBlock>?>(null) }
     var studyDetail by remember { mutableStateOf<StudyDetail?>(null) }
     var adjustRequest by remember { mutableStateOf<AdjustRequest?>(null) }
+    var customCourseEditor by remember { mutableStateOf<CustomCourseEditorState?>(null) }
     var isDraggingCourse by remember { mutableStateOf(false) }
+
+    fun openNewCustomCourse(day: Int = 0, unit: Int = 0) {
+        val curWeek = (pager.currentPage + 1).coerceIn(1, maxWeek)
+        customCourseEditor = CustomCourseEditorState.Create(
+            initialDay = day.coerceIn(0, 6),
+            initialStartUnit = unit.coerceAtLeast(0),
+            initialEndUnit = unit.coerceAtLeast(0),
+            initialWeeks = setOf(curWeek),
+        )
+    }
 
     LaunchedEffect(termStart, maxWeek, today) {
         vm.currentWeek(today)?.let { pager.scrollToPage((it - 1).coerceIn(0, maxWeek - 1)) }
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                expandedHeight = 48.dp,
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Row(
-                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { weekPicker = true }.padding(4.dp),
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { weekPicker = true }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
-                            Text("第 ${pager.currentPage + 1} 周" + if (current == pager.currentPage + 1) " · 本周" else "")
+                            Text(
+                                "第 ${pager.currentPage + 1} 周" + if (current == pager.currentPage + 1) " · 本周" else "",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
                             Text(
                                 vm.currentSemester?.label ?: "离线课表",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Icon(Icons.Default.ArrowDropDown, null)
@@ -208,13 +262,23 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 },
                 actions = {
                     if (current != null && current - 1 != pager.currentPage && current in 1..maxWeek) {
-                        TextButton(onClick = { scope.launch { pager.animateScrollToPage(current - 1) } }) { Text("回到本周") }
+                        TextButton(
+                            onClick = { scope.launch { pager.animateScrollToPage(current - 1) } },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) { Text("回到本周") }
+                    }
+                    IconButton(onClick = { openNewCustomCourse() }) {
+                        Icon(Icons.Default.Add, "添加课程")
                     }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "课表设置") }
                     IconButton(onClick = { vm.refreshAllCache() }) { Icon(Icons.Default.Refresh, "刷新全部数据") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "更多") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("添加自定义课程 / 日程") },
+                                onClick = { menu = false; openNewCustomCourse() },
+                            )
                             DropdownMenuItem(text = { Text("课表与作息设置") }, onClick = { menu = false; onOpenSettings() })
                             DropdownMenuItem(text = { Text("快捷设置当前周") }, onClick = { menu = false; setWeekDialog = true })
                             DropdownMenuItem(
@@ -237,22 +301,32 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                semesters?.semesters?.let { SemesterChip(it, semesterId) { id -> vm.selectSemester(id) } }
-                Spacer(Modifier.weight(1f))
-                if (state.updatedAt > 0) {
-                    val stale = System.currentTimeMillis() - state.updatedAt > 14L * 24 * 3600 * 1000
-                    Text(
-                        text = if (stale) "缓存较旧 · ${formatTime(state.updatedAt)}" else "同步于 ${formatTime(state.updatedAt)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (stale) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (termStart == null) {
-                    Spacer(Modifier.width(4.dp))
-                    TextButton(onClick = { setWeekDialog = true }) { Text("设置第 1 周") }
+            val hasSemesterChips = !semesters?.semesters.isNullOrEmpty()
+            if (hasSemesterChips || state.updatedAt > 0 || termStart == null) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    semesters?.semesters?.let { SemesterChip(it, semesterId) { id -> vm.selectSemester(id) } }
+                    Spacer(Modifier.weight(1f))
+                    if (state.updatedAt > 0) {
+                        val stale = System.currentTimeMillis() - state.updatedAt > 14L * 24 * 3600 * 1000
+                        Text(
+                            text = if (stale) "缓存较旧 · ${formatTime(state.updatedAt)}" else "同步于 ${formatTime(state.updatedAt)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (stale) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (termStart == null) {
+                        Spacer(Modifier.width(4.dp))
+                        TextButton(
+                            onClick = { setWeekDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp),
+                        ) { Text("设置第 1 周") }
+                    }
                 }
             }
             if (current != null && (current < 1 || current > maxWeek)) {
@@ -281,20 +355,21 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
             LoadNotice(state) { vm.refreshAllCache() }
 
-            if (data == null && !config.morningStudy.enabled && !config.eveningStudy.enabled) {
+            if (effectiveData == null && !config.morningStudy.enabled && !config.eveningStudy.enabled) {
                 if (!state.loading) {
                     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Default.DateRange, null, tint = MaterialTheme.colorScheme.outline)
                             Text("还没有离线课表", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "先登录同步一次课表，以后随时可以离线查看（也可先点右上角设置作息与早晚自习）",
+                                "先登录同步一次课表，以后随时可以离线查看（也可直接添加自定义课程或设置作息）",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(4.dp))
                             Button(onClick = { vm.requestLogin() }) { Text("登录教务系统同步课表") }
+                            OutlinedButton(onClick = { openNewCustomCourse() }) { Text("直接添加自定义课程") }
                         }
                     }
                 }
@@ -302,7 +377,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
 
             // Even without synced courses, allow previewing the grid + morning/evening study sessions.
-            val effectiveData = data ?: CourseTableData(unitCount = 5, activities = emptyList(), lessons = null)
+            val gridData = effectiveData ?: CourseTableData(unitCount = 5, activities = emptyList(), lessons = null)
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.fillMaxSize(),
@@ -311,7 +386,8 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             ) { page ->
                 val pageWeek = page + 1
                 WeekGrid(
-                    data = effectiveData,
+                    data = gridData,
+                    customCourses = customCourses,
                     config = config,
                     week = pageWeek,
                     today = today,
@@ -323,6 +399,14 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     autoSkipHoliday = autoSkipHoliday,
                     onDraggingChange = { isDraggingCourse = it },
                     onClickCourse = { detail = pageWeek to it },
+                    onClickEmptySlot = { day, unit ->
+                        customCourseEditor = CustomCourseEditorState.Create(
+                            initialDay = day,
+                            initialStartUnit = unit,
+                            initialEndUnit = unit,
+                            initialWeeks = setOf(pageWeek),
+                        )
+                    },
                     onDropCourse = { block, dropWeek, targetDay, targetStartUnit ->
                         val span = (block.endUnit - block.startUnit).coerceAtLeast(0)
                         adjustRequest = AdjustRequest(
@@ -373,11 +457,55 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     Toast.makeText(ctx, "已恢复该课程原有安排", Toast.LENGTH_SHORT).show()
                 }
             },
+            onEditCustom = if (b.isCustomCourse) {
+                {
+                    val found = customCourses.firstOrNull { it.id == b.customCourseId }
+                    detail = null
+                    if (found != null) {
+                        customCourseEditor = CustomCourseEditorState.Edit(found)
+                    } else {
+                        Toast.makeText(ctx, "未找到该自定义课程记录", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } else null,
+            onDeleteCustom = b.customCourseId?.takeIf { b.isCustomCourse }?.let { cid ->
+                {
+                    vm.deleteCustomCourse(cid)
+                    detail = null
+                    Toast.makeText(ctx, "已删除自定义课程", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+    customCourseEditor?.let { editor ->
+        val maxUsedUnit = maxOf(
+            data?.activities?.flatMap { it.slots }?.maxOfOrNull { it.second } ?: 4,
+            customCourses.maxOfOrNull { it.endUnit } ?: 4,
+        )
+        val periodCount = (maxUsedUnit + 1).coerceAtLeast(5)
+        CustomCourseDialog(
+            editor = editor,
+            maxWeek = maxWeek,
+            currentViewWeek = (pager.currentPage + 1).coerceIn(1, maxWeek),
+            periodCount = periodCount,
+            config = config,
+            onDismiss = { customCourseEditor = null },
+            onConfirm = { savedList ->
+                vm.saveCustomCourses(savedList)
+                customCourseEditor = null
+                val msg = if (editor is CustomCourseEditorState.Edit) "已更新自定义课程" else "已添加自定义课程"
+                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            },
         )
     }
     adjustRequest?.let { req ->
-        val allBlocks = remember(data) { data?.blocks().orEmpty() }
-        val maxUsedUnit = data?.activities?.flatMap { it.slots }?.maxOfOrNull { it.second } ?: 4
+        val allBlocks = remember(data, customCourses) {
+            data?.blocks().orEmpty() + customCourses.map { it.toCourseBlock() }
+        }
+        val maxUsedUnit = maxOf(
+            data?.activities?.flatMap { it.slots }?.maxOfOrNull { it.second } ?: 4,
+            customCourses.maxOfOrNull { it.endUnit } ?: 4,
+        )
         val periodCount = (maxUsedUnit + 1).coerceAtLeast(5)
         CourseAdjustDialog(
             req = req,
@@ -398,6 +526,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                 val msg = when {
                     first == null -> "已保存调课"
                     first.action == AdjustmentAction.CANCEL -> "已标记停课/取消"
+                    first.scope == AdjustmentScope.CUSTOM_WEEKS -> "已保存自定义周次/时间调整"
                     first.scope == AdjustmentScope.THIS_WEEK_ONLY && first.targetWeek != req.week ->
                         "已调至第 ${first.targetWeek} 周 ${CourseAdjustmentEngine.dayLabel(first.targetDay)}"
                     newItems.size > 1 -> "已保存两门课程互换"
@@ -421,7 +550,9 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     }
     if (pickCourseForManualAdjust) {
         val curPageWeek = pager.currentPage + 1
-        val allBlocks = remember(data) { data?.blocks().orEmpty() }
+        val allBlocks = remember(data, customCourses) {
+            data?.blocks().orEmpty() + customCourses.map { it.toCourseBlock() }
+        }
         PickCourseForAdjustDialog(
             week = curPageWeek,
             allBlocks = allBlocks,
@@ -463,9 +594,63 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     if (lessonsDialog) LessonsDialog(data) { lessonsDialog = false }
 }
 
+private fun computeBlockBoundsDp(
+    b: CourseBlock,
+    config: ScheduleConfig,
+    periodCount: Int,
+    cellH: Dp,
+): Pair<Dp, Dp> {
+    val fallbackTop = cellH * b.startUnit
+    val fallbackH = cellH * (b.endUnit - b.startUnit + 1).coerceAtLeast(1)
+    if (!b.hasCustomTime) return fallbackTop to fallbackH
+    val sm = b.customStartTime?.let { ScheduleConfig.parseMinutes(it) } ?: return fallbackTop to fallbackH
+    val em = b.customEndTime?.let { ScheduleConfig.parseMinutes(it) } ?: return fallbackTop to fallbackH
+    if (em <= sm) return fallbackTop to fallbackH
+
+    val periodRanges = (0 until periodCount).map { u ->
+        val p = config.periods.getOrNull(u)
+        val ps = p?.let { ScheduleConfig.parseMinutes(it.start) } ?: (480 + u * 120)
+        val pe = p?.let { ScheduleConfig.parseMinutes(it.end) } ?: (575 + u * 120)
+        ps to pe.coerceAtLeast(ps + 1)
+    }
+
+    fun pos(m: Int): Float {
+        val firstStart = periodRanges.first().first
+        val lastEnd = periodRanges.last().second
+        if (m <= firstStart) return 0f
+        if (m >= lastEnd) return periodCount.toFloat()
+        for (u in 0 until periodCount) {
+            val (ps, pe) = periodRanges[u]
+            if (m in ps..pe) {
+                return (u + (m - ps).toFloat() / (pe - ps).coerceAtLeast(1).toFloat())
+                    .coerceIn(0f, periodCount.toFloat())
+            }
+            if (u + 1 < periodCount && m in (pe + 1) until periodRanges[u + 1].first) {
+                return (u + 1).toFloat()
+            }
+        }
+        return periodCount.toFloat()
+    }
+
+    val rawTop = cellH * pos(sm)
+    val rawBottom = cellH * pos(em)
+    val minCardH = 48.dp
+    val totalH = cellH * periodCount
+    return if (rawBottom - rawTop < minCardH) {
+        val mid = (rawTop + rawBottom) / 2
+        val top = (mid - minCardH / 2).coerceIn(0.dp, (totalH - minCardH).coerceAtLeast(0.dp))
+        top to minCardH
+    } else {
+        val top = rawTop.coerceIn(0.dp, (totalH - minCardH).coerceAtLeast(0.dp))
+        val h = (rawBottom - top).coerceIn(minCardH, (totalH - top).coerceAtLeast(minCardH))
+        top to h
+    }
+}
+
 @Composable
 private fun WeekGrid(
     data: CourseTableData,
+    customCourses: List<CustomCourse>,
     config: ScheduleConfig,
     week: Int,
     today: LocalDate,
@@ -477,10 +662,13 @@ private fun WeekGrid(
     autoSkipHoliday: Boolean,
     onDraggingChange: (Boolean) -> Unit,
     onClickCourse: (CourseBlock) -> Unit,
+    onClickEmptySlot: (day: Int, unit: Int) -> Unit,
     onDropCourse: (block: CourseBlock, week: Int, targetDay: Int, targetStartUnit: Int) -> Unit,
     onClickStudy: (StudyDetail) -> Unit,
 ) {
-    val allBlocks = remember(data) { data.blocks() }
+    val allBlocks = remember(data, customCourses) {
+        data.blocks() + customCourses.map { it.toCourseBlock() }
+    }
     val monday = termStart?.let { LocalDate.ofEpochDay(it).plusWeeks((week - 1).toLong()) }
     val resolvedDays = remember(allBlocks, week, monday, termStart, holidays, overrides, adjustments, autoSkipHoliday) {
         (0 until 7).map { d ->
@@ -506,6 +694,7 @@ private fun WeekGrid(
     val days = if (showWeekend || hasWeekendCourse || hasWeekendStudy) 7 else 5
     val maxUsedUnit = maxOf(
         data.activities.flatMap { it.slots }.maxOfOrNull { it.second } ?: 4,
+        customCourses.maxOfOrNull { it.endUnit } ?: 4,
         resolvedDays.flatMap { it.blocks }.maxOfOrNull { it.endUnit } ?: 4,
     )
     val periodCount = (maxUsedUnit + 1).coerceAtLeast(5)
@@ -645,27 +834,40 @@ private fun WeekGrid(
                     val colWPx = with(density) { colW.toPx() }
                     val cellHPx = with(density) { CELL_H.toPx() }
 
-                    // Subtle slot grid lines shown while dragging
-                    if (dragState != null) {
-                        val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                        for (u in 1 until periodCount) {
+                    // Clickable empty slots at lowest layer
+                    for (d in 0 until days) {
+                        for (u in 0 until periodCount) {
                             Box(
                                 Modifier
-                                    .offset(x = 0.dp, y = CELL_H * u)
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(gridLine)
+                                    .offset(x = colW * d, y = CELL_H * u)
+                                    .width(colW)
+                                    .height(CELL_H)
+                                    .clickable(enabled = dragState == null) { onClickEmptySlot(d, u) }
                             )
                         }
-                        for (d in 1 until days) {
-                            Box(
-                                Modifier
-                                    .offset(x = colW * d, y = 0.dp)
-                                    .width(1.dp)
-                                    .height(CELL_H * periodCount)
-                                    .background(gridLine)
-                            )
-                        }
+                    }
+
+                    // Subtle slot grid lines (brighter while dragging)
+                    val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(
+                        alpha = if (dragState != null) 0.45f else 0.2f,
+                    )
+                    for (u in 1 until periodCount) {
+                        Box(
+                            Modifier
+                                .offset(x = 0.dp, y = CELL_H * u)
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(gridLine)
+                        )
+                    }
+                    for (d in 1 until days) {
+                        Box(
+                            Modifier
+                                .offset(x = colW * d, y = 0.dp)
+                                .width(1.dp)
+                                .height(CELL_H * periodCount)
+                                .background(gridLine)
+                        )
                     }
 
                     // Evening study blocks
@@ -729,18 +931,23 @@ private fun WeekGrid(
                         }
                     }
 
-                    // Official & adjusted courses (long-press any card to drag & reschedule)
+                    // Official, custom & adjusted courses (long-press any card to drag & reschedule)
                     for (d in 0 until days) {
                         val dayBlocks = resolvedDays[d].blocks
-                        for (b in dayBlocks) {
-                            val overlap = dayBlocks.filter { it.startUnit <= b.endUnit && b.startUnit <= it.endUnit }
-                                .sortedBy { it.activity.courseName }
-                            val n = overlap.size
-                            val i = overlap.indexOf(b)
+                        val bounds = dayBlocks.map { computeBlockBoundsDp(it, config, periodCount, CELL_H) }
+                        for (idx in dayBlocks.indices) {
+                            val b = dayBlocks[idx]
+                            val (yTop, cardH) = bounds[idx]
+                            val overlapIndices = dayBlocks.indices.filter { j ->
+                                val (otherTop, otherH) = bounds[j]
+                                otherTop < yTop + cardH - 2.dp && yTop < otherTop + otherH - 2.dp
+                            }.sortedWith(compareBy({ bounds[it].first }, { dayBlocks[it].activity.courseName }, { it }))
+                            val n = overlapIndices.size.coerceAtLeast(1)
+                            val i = overlapIndices.indexOf(idx).coerceAtLeast(0)
                             val (bg, fg) = courseColor(b.activity.courseName, dark)
                             val span = (b.endUnit - b.startUnit + 1).coerceAtLeast(1)
                             val baseXPx = colWPx * d + colWPx / n * i
-                            val baseYPx = cellHPx * b.startUnit
+                            val baseYPx = with(density) { yTop.toPx() }
                             val blockWPx = colWPx / n
                             val isBeingDragged = dragState?.block === b
 
@@ -749,12 +956,12 @@ private fun WeekGrid(
                                 bg = bg,
                                 fg = fg,
                                 modifier = Modifier
-                                    .offset(x = colW * d + colW / n * i, y = CELL_H * b.startUnit)
+                                    .offset(x = colW * d + colW / n * i, y = yTop)
                                     .width(colW / n)
-                                    .height(CELL_H * span)
+                                    .height(cardH)
                                     .padding(1.5.dp)
                                     .alpha(if (isBeingDragged) 0.22f else 1f)
-                                    .pointerInput(b, week, days, periodCount, colWPx, cellHPx, span, baseXPx, baseYPx, blockWPx) {
+                                    .pointerInput(b, week, days, periodCount, colWPx, cellHPx, span, baseXPx, baseYPx, blockWPx, cardH) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -764,6 +971,7 @@ private fun WeekGrid(
                                                     startX = baseXPx,
                                                     startY = baseYPx,
                                                     blockWPx = blockWPx,
+                                                    cardH = cardH,
                                                     span = span,
                                                     totalDx = 0f,
                                                     totalDy = 0f,
@@ -823,7 +1031,7 @@ private fun WeekGrid(
                                     )
                                 }
                                 .width(colW)
-                                .height(CELL_H * ds.span)
+                                .height(ds.cardH)
                                 .padding(1.5.dp)
                                 .graphicsLayer {
                                     scaleX = 1.04f
@@ -879,18 +1087,30 @@ private fun StudyCell(title: String, sub: String, modifier: Modifier, onClick: (
 private fun CourseCell(block: CourseBlock, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit) {
     Surface(modifier = modifier, shape = RoundedCornerShape(10.dp), color = bg, onClick = onClick) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(horizontal = 5.dp, vertical = 5.dp)) {
+                if (block.hasCustomTime) {
+                    Text(
+                        "${block.customStartTime}-${block.customEndTime}",
+                        color = fg.copy(alpha = 0.92f),
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(1.dp))
+                }
                 Text(
                     block.activity.courseName,
                     color = fg,
                     fontSize = 11.5.sp,
                     lineHeight = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 4,
+                    maxLines = if (block.hasCustomTime) 3 else 4,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (block.activity.room.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         "@" + block.activity.room,
                         color = fg.copy(alpha = 0.88f),
@@ -901,14 +1121,20 @@ private fun CourseCell(block: CourseBlock, bg: Color, fg: Color, modifier: Modif
                     )
                 }
             }
-            if (block.isAdjusted) {
+            val badge = when {
+                block.isCustomCourse && block.isAdjusted -> "自·调"
+                block.isCustomCourse -> "自"
+                block.isAdjusted -> "调"
+                else -> null
+            }
+            if (badge != null) {
                 Surface(
                     modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp),
                     shape = RoundedCornerShape(4.dp),
                     color = fg.copy(alpha = 0.16f),
                 ) {
                     Text(
-                        "调",
+                        badge,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                         color = fg,
                         fontSize = 9.sp,
@@ -940,6 +1166,7 @@ private fun WeekGridDialog(title: String, maxWeek: Int, highlight: Int?, onDismi
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CourseDetailDialog(
     b: CourseBlock,
@@ -947,34 +1174,613 @@ private fun CourseDetailDialog(
     onDismiss: () -> Unit,
     onAdjust: () -> Unit,
     onRevert: (() -> Unit)?,
+    onEditCustom: (() -> Unit)?,
+    onDeleteCustom: (() -> Unit)?,
 ) {
     val a = b.activity
-    val startStr = config.periods.getOrNull(b.startUnit)?.start
-    val endStr = config.periods.getOrNull(b.endUnit)?.end
-    val clock = if (startStr != null && endStr != null) " ($startStr-$endStr)" else ""
-    val unitRange = if (b.startUnit == b.endUnit) "第 ${b.startUnit + 1} 大节" else "第 ${b.startUnit + 1}-${b.endUnit + 1} 大节"
+    val dayStr = DAY_NAMES.getOrElse(b.day) { "" }
+    val timeText = if (b.hasCustomTime) {
+        "$dayStr 自定义时间 ${b.customStartTime}-${b.customEndTime}"
+    } else {
+        val startStr = config.periods.getOrNull(b.startUnit)?.start
+        val endStr = config.periods.getOrNull(b.endUnit)?.end
+        val clock = if (startStr != null && endStr != null) " ($startStr-$endStr)" else ""
+        val unitRange = if (b.startUnit == b.endUnit) "第 ${b.startUnit + 1} 大节" else "第 ${b.startUnit + 1}-${b.endUnit + 1} 大节"
+        "$dayStr $unitRange$clock"
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(a.courseName) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoRow("时间", "${DAY_NAMES.getOrElse(b.day) { "" }} $unitRange$clock")
+                InfoRow("时间", timeText)
                 InfoRow("地点", a.room.ifBlank { "—" })
                 InfoRow("教师", a.teachers.ifBlank { "—" })
                 InfoRow("周次", a.weekText.ifBlank { "—" })
-                if (a.lessonNo.isNotBlank()) InfoRow("课程序号", a.lessonNo)
+                if (b.isCustomCourse) {
+                    InfoRow("类型", "自定义课程 / 日程")
+                } else if (a.lessonNo.isNotBlank()) {
+                    InfoRow("课程序号", a.lessonNo)
+                }
                 if (b.originalSummary != null) InfoRow("调课来源", b.originalSummary)
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (onRevert != null) {
-                    TextButton(onClick = onRevert) { Text("恢复原课") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (b.isCustomCourse) {
+                    if (onDeleteCustom != null) {
+                        TextButton(onClick = onDeleteCustom) {
+                            Text("删除", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    if (onRevert != null) {
+                        TextButton(onClick = onRevert) { Text("恢复") }
+                    }
+                    TextButton(onClick = onAdjust) { Text("临时调课") }
+                    if (onEditCustom != null) {
+                        TextButton(onClick = onEditCustom) { Text("编辑") }
+                    }
+                    TextButton(onClick = onDismiss) { Text("好") }
+                } else {
+                    if (onRevert != null) {
+                        TextButton(onClick = onRevert) { Text("恢复原课") }
+                    }
+                    TextButton(onClick = onAdjust) { Text("编辑/调课") }
+                    TextButton(onClick = onDismiss) { Text("好") }
                 }
-                TextButton(onClick = onAdjust) { Text("调课") }
-                TextButton(onClick = onDismiss) { Text("好") }
             }
         },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeekRangeSelector(
+    selectedWeeks: Set<Int>,
+    onWeeksChange: (Set<Int>) -> Unit,
+    maxWeek: Int,
+    currentViewWeek: Int,
+) {
+    val clampedViewWeek = currentViewWeek.coerceIn(1, 30)
+    var rangeStart by remember { mutableIntStateOf((selectedWeeks.minOrNull() ?: clampedViewWeek).coerceIn(1, 30)) }
+    var rangeEnd by remember { mutableIntStateOf((selectedWeeks.maxOrNull() ?: rangeStart).coerceIn(rangeStart, 30)) }
+    var expanded30 by remember { mutableStateOf((selectedWeeks.maxOrNull() ?: 0) > 20 || maxWeek > 20) }
+    val displayMaxWeek = if (expanded30) 30 else maxOf(maxWeek, selectedWeeks.maxOrNull() ?: 0, 20).coerceAtMost(30)
+    val summary = compressWeeks(weeksToBooleanArray(selectedWeeks)).ifBlank { "未选择" }
+    val fullEnd = maxWeek.coerceAtMost(20).coerceAtLeast(1)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "已选周次：$summary",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text("起始", style = MaterialTheme.typography.labelMedium)
+            OutlinedButton(
+                onClick = {
+                    if (rangeStart > 1) {
+                        rangeStart--
+                        if (rangeEnd > 20) expanded30 = true
+                        onWeeksChange((rangeStart..rangeEnd).toSet())
+                    }
+                },
+                enabled = rangeStart > 1,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.height(30.dp),
+            ) { Text("-") }
+            Text("$rangeStart", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(
+                onClick = {
+                    if (rangeStart < 30) {
+                        rangeStart++
+                        if (rangeEnd < rangeStart) rangeEnd = rangeStart
+                        if (rangeEnd > 20) expanded30 = true
+                        onWeeksChange((rangeStart..rangeEnd).toSet())
+                    }
+                },
+                enabled = rangeStart < 30,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.height(30.dp),
+            ) { Text("+") }
+            Text("~ 结束", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 4.dp))
+            OutlinedButton(
+                onClick = {
+                    if (rangeEnd > 1) {
+                        rangeEnd--
+                        if (rangeStart > rangeEnd) rangeStart = rangeEnd
+                        if (rangeEnd > 20) expanded30 = true
+                        onWeeksChange((rangeStart..rangeEnd).toSet())
+                    }
+                },
+                enabled = rangeEnd > 1,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.height(30.dp),
+            ) { Text("-") }
+            Text("$rangeEnd", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(
+                onClick = {
+                    if (rangeEnd < 30) {
+                        rangeEnd++
+                        if (rangeEnd > 20) expanded30 = true
+                        onWeeksChange((rangeStart..rangeEnd).toSet())
+                    }
+                },
+                enabled = rangeEnd < 30,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.height(30.dp),
+            ) { Text("+") }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AssistChip(
+                onClick = {
+                    rangeStart = 1
+                    rangeEnd = fullEnd
+                    onWeeksChange((1..fullEnd).toSet())
+                },
+                label = { Text("全周(1-$fullEnd)") },
+            )
+            AssistChip(
+                onClick = {
+                    if (rangeEnd > 20) expanded30 = true
+                    onWeeksChange((rangeStart..rangeEnd).filter { it % 2 == 1 }.toSet())
+                },
+                label = { Text("单周") },
+            )
+            AssistChip(
+                onClick = {
+                    if (rangeEnd > 20) expanded30 = true
+                    onWeeksChange((rangeStart..rangeEnd).filter { it % 2 == 0 }.toSet())
+                },
+                label = { Text("双周") },
+            )
+            AssistChip(
+                onClick = {
+                    rangeStart = clampedViewWeek
+                    rangeEnd = clampedViewWeek
+                    if (clampedViewWeek > 20) expanded30 = true
+                    onWeeksChange(setOf(clampedViewWeek))
+                },
+                label = { Text("仅第${clampedViewWeek}周") },
+            )
+            AssistChip(
+                onClick = { onWeeksChange(emptySet()) },
+                label = { Text("清空") },
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (w in 1..displayMaxWeek) {
+                FilterChip(
+                    selected = w in selectedWeeks,
+                    onClick = {
+                        onWeeksChange(if (w in selectedWeeks) selectedWeeks - w else selectedWeeks + w)
+                    },
+                    label = { Text("$w", textAlign = TextAlign.Center) },
+                )
+            }
+            if (displayMaxWeek < 30) {
+                AssistChip(
+                    onClick = { expanded30 = true },
+                    label = { Text("+ 更多周") },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MaterialTimePickerDialog(
+    title: String,
+    initialTime: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val initMins = ScheduleConfig.parseMinutes(initialTime) ?: (8 * 60)
+    val state = rememberTimePickerState(
+        initialHour = initMins / 60,
+        initialMinute = initMins % 60,
+        is24Hour = true,
+    )
+    var useKeyboardInput by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (useKeyboardInput) {
+                    TimeInput(state = state)
+                } else {
+                    TimePicker(state = state)
+                }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { useKeyboardInput = !useKeyboardInput }) {
+                    Text(if (useKeyboardInput) "表盘选择" else "键盘输入")
+                }
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm("%02d:%02d".format(state.hour, state.minute))
+                },
+            ) { Text("确定") }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomTimeInputs(
+    useCustomTime: Boolean,
+    onUseCustomTimeChange: (Boolean) -> Unit,
+    startTime: String,
+    onStartTimeChange: (String) -> Unit,
+    endTime: String,
+    onEndTimeChange: (String) -> Unit,
+    periodCount: Int,
+    config: ScheduleConfig,
+    selectedStartUnit: Int,
+    selectedEndUnit: Int,
+    onUnitRangeChange: (Int, Int) -> Unit,
+) {
+    var pickStartClock by remember { mutableStateOf(false) }
+    var pickEndClock by remember { mutableStateOf(false) }
+    val span = (selectedEndUnit - selectedStartUnit).coerceAtLeast(0)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !useCustomTime,
+                onClick = { onUseCustomTimeChange(false) },
+                shape = SegmentedButtonDefaults.itemShape(0, 2),
+            ) { Text("按课表节次") }
+            SegmentedButton(
+                selected = useCustomTime,
+                onClick = { onUseCustomTimeChange(true) },
+                shape = SegmentedButtonDefaults.itemShape(1, 2),
+            ) { Text("自定义时间") }
+        }
+
+        if (!useCustomTime) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (u in 0 until periodCount) {
+                    val selected = u in selectedStartUnit..selectedEndUnit
+                    val timeHint = config.periods.getOrNull(u)?.start?.let { " $it" }.orEmpty()
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            val nextEnd = (u + span).coerceAtMost(periodCount - 1)
+                            onUnitRangeChange(u, nextEnd)
+                        },
+                        label = { Text("第${u + 1}节$timeHint") },
+                    )
+                }
+            }
+            Text(
+                "连堂结束：",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (e in selectedStartUnit until periodCount) {
+                    FilterChip(
+                        selected = selectedEndUnit == e,
+                        onClick = { onUnitRangeChange(selectedStartUnit, e) },
+                        label = { Text("至第${e + 1}节") },
+                    )
+                }
+            }
+        } else {
+            val normStart = ScheduleConfig.normalizeTime(startTime)
+            val normEnd = ScheduleConfig.normalizeTime(endTime)
+            val sMin = normStart?.let { ScheduleConfig.parseMinutes(it) }
+            val eMin = normEnd?.let { ScheduleConfig.parseMinutes(it) }
+            val timeValid = normStart != null && normEnd != null && sMin != null && eMin != null && sMin < eMin
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    onClick = { pickStartClock = true },
+                ) {
+                    Column(
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            "开始时间",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            normStart ?: startTime.ifBlank { "08:00" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        if (timeValid) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.error,
+                    ),
+                    onClick = { pickEndClock = true },
+                ) {
+                    Column(
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            "结束时间",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            normEnd ?: endTime.ifBlank { "09:35" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (timeValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+            if (!timeValid) {
+                Text(
+                    "结束时间须晚于开始时间",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+
+    if (pickStartClock) {
+        MaterialTimePickerDialog(
+            title = "选择开始时间",
+            initialTime = startTime,
+            onDismiss = { pickStartClock = false },
+            onConfirm = { picked ->
+                onStartTimeChange(picked)
+                val newStartMin = ScheduleConfig.parseMinutes(picked)
+                val curEndMin = ScheduleConfig.parseMinutes(endTime)
+                if (newStartMin != null && (curEndMin == null || curEndMin <= newStartMin)) {
+                    val bumped = (newStartMin + 60).coerceAtMost(23 * 60 + 59)
+                    if (bumped > newStartMin) {
+                        onEndTimeChange("%02d:%02d".format(bumped / 60, bumped % 60))
+                    }
+                }
+                pickStartClock = false
+            },
+        )
+    }
+    if (pickEndClock) {
+        MaterialTimePickerDialog(
+            title = "选择结束时间",
+            initialTime = endTime,
+            onDismiss = { pickEndClock = false },
+            onConfirm = { picked ->
+                onEndTimeChange(picked)
+                pickEndClock = false
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CustomCourseDialog(
+    editor: CustomCourseEditorState,
+    maxWeek: Int,
+    currentViewWeek: Int,
+    periodCount: Int,
+    config: ScheduleConfig,
+    onDismiss: () -> Unit,
+    onConfirm: (List<CustomCourse>) -> Unit,
+) {
+    val editing = (editor as? CustomCourseEditorState.Edit)?.course
+    val create = editor as? CustomCourseEditorState.Create
+    val initStartUnit = (editing?.startUnit ?: create?.initialStartUnit ?: 0).coerceIn(0, periodCount - 1)
+    val initEndUnit = (editing?.endUnit ?: create?.initialEndUnit ?: initStartUnit).coerceIn(initStartUnit, periodCount - 1)
+
+    var courseName by remember { mutableStateOf(editing?.courseName ?: "") }
+    var room by remember { mutableStateOf(editing?.room ?: "") }
+    var teachers by remember { mutableStateOf(editing?.teachers ?: "") }
+    var selectedDays by remember {
+        mutableStateOf(
+            if (editing != null) setOf(editing.day.coerceIn(0, 6))
+            else setOf((create?.initialDay ?: 0).coerceIn(0, 6))
+        )
+    }
+    var selectedDaySingle by remember { mutableIntStateOf((editing?.day ?: 0).coerceIn(0, 6)) }
+    var useCustomTime by remember { mutableStateOf(editing?.hasCustomTime == true) }
+    var startTime by remember {
+        mutableStateOf(
+            editing?.customStartTime?.takeIf { it.isNotBlank() }
+                ?: config.periods.getOrNull(initStartUnit)?.start
+                ?: "08:00"
+        )
+    }
+    var endTime by remember {
+        mutableStateOf(
+            editing?.customEndTime?.takeIf { it.isNotBlank() }
+                ?: config.periods.getOrNull(initEndUnit)?.end
+                ?: "09:35"
+        )
+    }
+    var startUnit by remember { mutableIntStateOf(initStartUnit) }
+    var endUnit by remember { mutableIntStateOf(initEndUnit) }
+    var selectedWeeks by remember {
+        mutableStateOf(
+            editing?.weeks ?: create?.initialWeeks ?: setOf(currentViewWeek.coerceIn(1, 30))
+        )
+    }
+
+    val normStart = ScheduleConfig.normalizeTime(startTime)
+    val normEnd = ScheduleConfig.normalizeTime(endTime)
+    val sMin = normStart?.let { ScheduleConfig.parseMinutes(it) }
+    val eMin = normEnd?.let { ScheduleConfig.parseMinutes(it) }
+    val timeValid = !useCustomTime || (normStart != null && normEnd != null && sMin != null && eMin != null && sMin < eMin)
+    val dayValid = if (editing != null) selectedDaySingle in 0..6 else selectedDays.isNotEmpty()
+    val canSave = courseName.trim().isNotBlank() && selectedWeeks.isNotEmpty() && dayValid && timeValid
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (editing == null) "添加自定义课程 / 日程" else "编辑自定义课程") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 490.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = courseName,
+                    onValueChange = { courseName = it },
+                    label = { Text("课程 / 事项名称 *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = room,
+                    onValueChange = { room = it },
+                    label = { Text("上课地点 / 教室（可选）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = teachers,
+                    onValueChange = { teachers = it },
+                    label = { Text("教师 / 备注（可选）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text(
+                    if (editing == null) "星期（可多选）" else "星期",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DAY_NAMES.forEachIndexed { idx, label ->
+                        val isSel = if (editing != null) selectedDaySingle == idx else idx in selectedDays
+                        FilterChip(
+                            selected = isSel,
+                            onClick = {
+                                if (editing != null) {
+                                    selectedDaySingle = idx
+                                } else {
+                                    selectedDays = if (idx in selectedDays) selectedDays - idx else selectedDays + idx
+                                }
+                            },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                if (!dayValid) {
+                    Text("请至少选择一天", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+
+                Text("时间设置", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                CustomTimeInputs(
+                    useCustomTime = useCustomTime,
+                    onUseCustomTimeChange = { useCustomTime = it },
+                    startTime = startTime,
+                    onStartTimeChange = { startTime = it },
+                    endTime = endTime,
+                    onEndTimeChange = { endTime = it },
+                    periodCount = periodCount,
+                    config = config,
+                    selectedStartUnit = startUnit,
+                    selectedEndUnit = endUnit,
+                    onUnitRangeChange = { s, e ->
+                        startUnit = s
+                        endUnit = e
+                    },
+                )
+
+                Text("周数范围", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                WeekRangeSelector(
+                    selectedWeeks = selectedWeeks,
+                    onWeeksChange = { selectedWeeks = it },
+                    maxWeek = maxWeek,
+                    currentViewWeek = currentViewWeek,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canSave,
+                onClick = {
+                    val cleanName = courseName.trim()
+                    val cleanRoom = room.trim()
+                    val cleanTeachers = teachers.trim()
+                    val (finalStartUnit, finalEndUnit) = if (useCustomTime) {
+                        CourseAdjustmentEngine.inferUnitRangeFromClock(normStart!!, normEnd!!, config)
+                    } else {
+                        startUnit to endUnit
+                    }
+                    val customStart = if (useCustomTime) normStart!! else ""
+                    val customEnd = if (useCustomTime) normEnd!! else ""
+                    if (editing != null) {
+                        onConfirm(
+                            listOf(
+                                editing.copy(
+                                    courseName = cleanName,
+                                    room = cleanRoom,
+                                    teachers = cleanTeachers,
+                                    weeks = selectedWeeks,
+                                    day = selectedDaySingle,
+                                    startUnit = finalStartUnit,
+                                    endUnit = finalEndUnit,
+                                    customStartTime = customStart,
+                                    customEndTime = customEnd,
+                                )
+                            )
+                        )
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val list = selectedDays.sorted().mapIndexed { index, d ->
+                            CustomCourse(
+                                id = UUID.randomUUID().toString(),
+                                courseName = cleanName,
+                                room = cleanRoom,
+                                teachers = cleanTeachers,
+                                weeks = selectedWeeks,
+                                day = d,
+                                startUnit = finalStartUnit,
+                                endUnit = finalEndUnit,
+                                customStartTime = customStart,
+                                customEndTime = customEnd,
+                                createdAt = now + index,
+                            )
+                        }
+                        onConfirm(list)
+                    }
+                },
+            ) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }
 
@@ -996,20 +1802,71 @@ private fun CourseAdjustDialog(
 ) {
     val b = req.block
     val a = b.activity
-    val span = (b.endUnit - b.startUnit).coerceAtLeast(0)
+    val origAdj = remember(b.adjustmentId, adjustments) {
+        b.adjustmentId?.let { id -> adjustments.firstOrNull { it.id == id } }
+    }
+    val origWeeks = remember(a.weeks) { booleanArrayToWeekSet(a.weeks) }
     var action by remember { mutableStateOf(AdjustmentAction.MOVE) }
-    var scope by remember { mutableStateOf(AdjustmentScope.THIS_WEEK_ONLY) }
+    var scope by remember {
+        mutableStateOf(
+            if (!req.fromDrag && origAdj?.scope == AdjustmentScope.CUSTOM_WEEKS) {
+                AdjustmentScope.CUSTOM_WEEKS
+            } else {
+                AdjustmentScope.THIS_WEEK_ONLY
+            }
+        )
+    }
     var targetWeek by remember { mutableIntStateOf(req.week) }
+    var customWeeks by remember {
+        mutableStateOf(
+            if (!req.fromDrag && origAdj?.scope == AdjustmentScope.CUSTOM_WEEKS && origAdj.customWeeks.isNotEmpty()) {
+                origAdj.customWeeks
+            } else {
+                origWeeks.ifEmpty { setOf(req.week) }
+            }
+        )
+    }
     var targetDay by remember { mutableIntStateOf(req.initialTargetDay) }
     var targetStart by remember { mutableIntStateOf(req.initialTargetStartUnit) }
     var targetEnd by remember { mutableIntStateOf(req.initialTargetEndUnit.coerceIn(req.initialTargetStartUnit, periodCount - 1)) }
+    var useCustomTime by remember {
+        mutableStateOf(b.hasCustomTime && (!req.fromDrag || req.initialTargetStartUnit == b.startUnit))
+    }
+    var customStartInput by remember {
+        mutableStateOf(
+            b.customStartTime?.takeIf { it.isNotBlank() }
+                ?: config.periods.getOrNull(targetStart)?.start
+                ?: "08:00"
+        )
+    }
+    var customEndInput by remember {
+        mutableStateOf(
+            b.customEndTime?.takeIf { it.isNotBlank() }
+                ?: config.periods.getOrNull(targetEnd)?.end
+                ?: "09:35"
+        )
+    }
     var targetRoom by remember { mutableStateOf(a.room) }
+    var targetCourseName by remember { mutableStateOf(a.courseName) }
+    var targetTeachers by remember { mutableStateOf(a.teachers) }
     var swapOther by remember { mutableStateOf(false) }
 
     val effectiveTargetWeek = if (scope == AdjustmentScope.THIS_WEEK_ONLY) targetWeek else req.week
     val weekPickerMax = (maxWeek + 2).coerceAtMost(30)
 
-    val conflicts = remember(effectiveTargetWeek, targetDay, targetStart, targetEnd, allBlocks, adjustments, holidays, overrides, termStart, autoSkipHoliday) {
+    val normStart = ScheduleConfig.normalizeTime(customStartInput)
+    val normEnd = ScheduleConfig.normalizeTime(customEndInput)
+    val sMin = normStart?.let { ScheduleConfig.parseMinutes(it) }
+    val eMin = normEnd?.let { ScheduleConfig.parseMinutes(it) }
+    val customTimeValid = !useCustomTime || (normStart != null && normEnd != null && sMin != null && eMin != null && sMin < eMin)
+
+    val (effStart, effEnd) = if (useCustomTime && normStart != null && normEnd != null && sMin != null && eMin != null && sMin < eMin) {
+        CourseAdjustmentEngine.inferUnitRangeFromClock(normStart, normEnd, config)
+    } else {
+        targetStart to targetEnd
+    }
+
+    val conflicts = remember(effectiveTargetWeek, targetDay, effStart, effEnd, allBlocks, adjustments, holidays, overrides, termStart, autoSkipHoliday, action) {
         if (action == AdjustmentAction.CANCEL) {
             emptyList()
         } else {
@@ -1026,7 +1883,7 @@ private fun CourseAdjustDialog(
                 adjustments = adjustments,
             ).blocks
             dayBlocks.filter { other ->
-                other.startUnit <= targetEnd && targetStart <= other.endUnit &&
+                other.startUnit <= effEnd && effStart <= other.endUnit &&
                     !(other.day == b.day && other.startUnit == b.startUnit && other.endUnit == b.endUnit &&
                         other.activity.courseName == a.courseName && other.activity.lessonNo == a.lessonNo)
             }
@@ -1034,7 +1891,7 @@ private fun CourseAdjustDialog(
     }
 
     val swapCandidate = remember(conflicts, scope, effectiveTargetWeek, req.week) {
-        if (conflicts.size == 1 && effectiveTargetWeek == req.week) {
+        if (conflicts.size == 1 && effectiveTargetWeek == req.week && scope != AdjustmentScope.CUSTOM_WEEKS) {
             val c = conflicts.first()
             if (c.activity.courseName != a.courseName || c.activity.lessonNo != a.lessonNo) c else null
         } else {
@@ -1046,22 +1903,44 @@ private fun CourseAdjustDialog(
         if (swapCandidate == null) swapOther = false
     }
 
+    val baseWeeks = remember(origAdj, origWeeks) {
+        if (!req.fromDrag && origAdj?.scope == AdjustmentScope.CUSTOM_WEEKS && origAdj.customWeeks.isNotEmpty()) {
+            origAdj.customWeeks
+        } else {
+            origWeeks
+        }
+    }
+    val weeksChanged = scope == AdjustmentScope.CUSTOM_WEEKS && customWeeks != baseWeeks
+    val timeChanged = useCustomTime != b.hasCustomTime ||
+        (useCustomTime && (normStart != b.customStartTime || normEnd != b.customEndTime)) ||
+        (!useCustomTime && (targetStart != b.startUnit || targetEnd != b.endUnit))
+    val metaChanged = targetRoom.trim() != a.room.trim() ||
+        targetCourseName.trim() != a.courseName.trim() ||
+        targetTeachers.trim() != a.teachers.trim()
     val noChange = action == AdjustmentAction.MOVE &&
+        !weeksChanged &&
+        !timeChanged &&
+        !metaChanged &&
         effectiveTargetWeek == req.week &&
-        targetDay == b.day &&
-        targetStart == b.startUnit &&
-        targetEnd == b.endUnit &&
-        targetRoom.trim() == a.room.trim()
+        targetDay == b.day
+    val canSave = !noChange &&
+        (action == AdjustmentAction.CANCEL || customTimeValid) &&
+        (scope != AdjustmentScope.CUSTOM_WEEKS || customWeeks.isNotEmpty())
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("调整课程：${a.courseName}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(
-                Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = 490.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val srcDesc = "第${req.week}周 ${DAY_NAMES[b.day]} ${CourseAdjustmentEngine.unitRangeText(b.startUnit, b.endUnit)}"
+                val srcTimeStr = if (b.hasCustomTime) {
+                    "${b.customStartTime}-${b.customEndTime}"
+                } else {
+                    CourseAdjustmentEngine.unitRangeText(b.startUnit, b.endUnit)
+                }
+                val srcDesc = "第${req.week}周 ${DAY_NAMES[b.day]} $srcTimeStr"
                 Text(
                     if (req.fromDrag) {
                         "已拖动至 ${DAY_NAMES[targetDay]} ${CourseAdjustmentEngine.unitRangeText(targetStart, targetEnd)}（原 $srcDesc）"
@@ -1095,9 +1974,35 @@ private fun CourseAdjustDialog(
                     )
                     ScopeOptionCard(
                         selected = scope == AdjustmentScope.THIS_AND_FUTURE_WEEKS,
-                        title = "从第 ${req.week} 周起，以后都这样换",
-                        subtitle = "第 ${req.week} 周及之后所有周次的该节课同步生效（更早周次不变）",
+                        title = "从第 ${req.week} 周起后续原定周",
+                        subtitle = "第 ${req.week} 周及之后原定周次的该节课同步生效（更早周次不变）",
                         onClick = { scope = AdjustmentScope.THIS_AND_FUTURE_WEEKS },
+                    )
+                    ScopeOptionCard(
+                        selected = scope == AdjustmentScope.CUSTOM_WEEKS,
+                        title = if (action == AdjustmentAction.MOVE) "自定义周次范围（可加周/改起止周）" else "按自定义周次批量停课",
+                        subtitle = if (action == AdjustmentAction.MOVE) {
+                            "自由增减周次（例如 12-18周 扩展为 12-19周 或单双周调整）"
+                        } else {
+                            "仅在下方选中的周次停课，未选中的原定周次照常上课"
+                        },
+                        onClick = { scope = AdjustmentScope.CUSTOM_WEEKS },
+                    )
+                }
+
+                if (scope == AdjustmentScope.CUSTOM_WEEKS && action == AdjustmentAction.MOVE) {
+                    WeekRangeSelector(
+                        selectedWeeks = customWeeks,
+                        onWeeksChange = { customWeeks = it },
+                        maxWeek = maxWeek,
+                        currentViewWeek = req.week,
+                    )
+                } else if (scope == AdjustmentScope.CUSTOM_WEEKS && action == AdjustmentAction.CANCEL) {
+                    WeekRangeSelector(
+                        selectedWeeks = customWeeks,
+                        onWeeksChange = { customWeeks = it },
+                        maxWeek = maxWeek,
+                        currentViewWeek = req.week,
                     )
                 }
 
@@ -1132,36 +2037,42 @@ private fun CourseAdjustDialog(
                         }
                     }
 
-                    Text("目标节次（开始 / 结束）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (u in 0 until periodCount) {
-                            val selected = u in targetStart..targetEnd
-                            val timeHint = config.periods.getOrNull(u)?.start?.let { " $it" }.orEmpty()
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    targetStart = u
-                                    targetEnd = (u + span).coerceAtMost(periodCount - 1)
-                                },
-                                label = { Text("第${u + 1}节$timeHint") },
-                            )
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("连堂结束：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        for (e in targetStart until periodCount) {
-                            FilterChip(
-                                selected = targetEnd == e,
-                                onClick = { targetEnd = e },
-                                label = { Text("至第${e + 1}节") },
-                            )
-                        }
-                    }
+                    Text("目标时间（节次或自定义时间）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    CustomTimeInputs(
+                        useCustomTime = useCustomTime,
+                        onUseCustomTimeChange = { useCustomTime = it },
+                        startTime = customStartInput,
+                        onStartTimeChange = { customStartInput = it },
+                        endTime = customEndInput,
+                        onEndTimeChange = { customEndInput = it },
+                        periodCount = periodCount,
+                        config = config,
+                        selectedStartUnit = targetStart,
+                        selectedEndUnit = targetEnd,
+                        onUnitRangeChange = { s, e ->
+                            targetStart = s
+                            targetEnd = e
+                        },
+                    )
 
                     OutlinedTextField(
                         value = targetRoom,
                         onValueChange = { targetRoom = it },
                         label = { Text("上课教室（可保留原教室或修改）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = targetCourseName,
+                        onValueChange = { targetCourseName = it },
+                        label = { Text("课程名称（可选修改）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = targetTeachers,
+                        onValueChange = { targetTeachers = it },
+                        label = { Text("教师 / 备注（可选修改）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1205,10 +2116,20 @@ private fun CourseAdjustDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !noChange,
+                enabled = canSave,
                 onClick = {
                     val nowTs = System.currentTimeMillis()
                     val cleanRoom = targetRoom.trim()
+                    val replaceId = if (!(action == AdjustmentAction.MOVE && swapOther && swapCandidate != null) && b.adjustmentId != null) {
+                        b.adjustmentId
+                    } else {
+                        null
+                    }
+                    val replaceOrigAdj = replaceId?.let { id -> adjustments.firstOrNull { it.id == id } }
+                    val baseCourseName = replaceOrigAdj?.courseName ?: a.courseName
+                    val baseTeachers = replaceOrigAdj?.teachers ?: a.teachers
+                    val cleanTargetName = targetCourseName.trim()
+                    val cleanTargetTeachers = targetTeachers.trim()
                     val mainAdj = CourseAdjustment(
                         id = UUID.randomUUID().toString(),
                         courseName = a.courseName,
@@ -1222,9 +2143,14 @@ private fun CourseAdjustDialog(
                         action = action,
                         targetWeek = if (scope == AdjustmentScope.THIS_WEEK_ONLY) targetWeek else req.week,
                         targetDay = if (action == AdjustmentAction.MOVE) targetDay else b.day,
-                        targetStartUnit = if (action == AdjustmentAction.MOVE) targetStart else b.startUnit,
-                        targetEndUnit = if (action == AdjustmentAction.MOVE) targetEnd else b.endUnit,
+                        targetStartUnit = if (action == AdjustmentAction.MOVE) effStart else b.startUnit,
+                        targetEndUnit = if (action == AdjustmentAction.MOVE) effEnd else b.endUnit,
                         targetRoom = if (action == AdjustmentAction.MOVE) cleanRoom else "",
+                        targetCourseName = if (action == AdjustmentAction.MOVE && cleanTargetName != baseCourseName) cleanTargetName else "",
+                        targetTeachers = if (action == AdjustmentAction.MOVE && cleanTargetTeachers != baseTeachers) cleanTargetTeachers else "",
+                        customWeeks = if (scope == AdjustmentScope.CUSTOM_WEEKS) customWeeks else emptySet(),
+                        customStartTime = if (action == AdjustmentAction.MOVE && useCustomTime) normStart!! else "",
+                        customEndTime = if (action == AdjustmentAction.MOVE && useCustomTime) normEnd!! else "",
                         createdAt = nowTs,
                     )
                     val items = if (action == AdjustmentAction.MOVE && swapOther && swapCandidate != null) {
@@ -1250,20 +2176,20 @@ private fun CourseAdjustDialog(
                     } else {
                         listOf(mainAdj)
                     }
-                    val replaceId = if (items.size == 1 && b.adjustmentId != null) b.adjustmentId else null
-                    val origAdj = replaceId?.let { id -> adjustments.firstOrNull { it.id == id } }
-                    val origRoom = if (origAdj != null) {
+                    val finalReplaceId = if (items.size == 1) replaceId else null
+                    val finalOrigAdj = finalReplaceId?.let { id -> adjustments.firstOrNull { it.id == id } }
+                    val origRoom = if (finalOrigAdj != null) {
                         allBlocks.firstOrNull {
-                            it.day == origAdj.sourceDay &&
-                                it.startUnit == origAdj.sourceStartUnit &&
-                                it.endUnit == origAdj.sourceEndUnit &&
-                                it.activity.courseName == origAdj.courseName &&
-                                (origAdj.lessonNo.isBlank() || it.activity.lessonNo == origAdj.lessonNo)
+                            it.day == finalOrigAdj.sourceDay &&
+                                it.startUnit == finalOrigAdj.sourceStartUnit &&
+                                it.endUnit == finalOrigAdj.sourceEndUnit &&
+                                it.activity.courseName == finalOrigAdj.courseName &&
+                                (finalOrigAdj.lessonNo.isBlank() || it.activity.lessonNo == finalOrigAdj.lessonNo)
                         }?.activity?.room ?: a.room
                     } else {
                         a.room
                     }
-                    onConfirm(items, replaceId, origRoom)
+                    onConfirm(items, finalReplaceId, origRoom)
                 },
             ) { Text(if (noChange) "未更改" else "保存") }
         },
@@ -1327,7 +2253,12 @@ private fun CourseAdjustmentsDialog(
                         ) {
                             Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(adj.courseName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    val title = if (adj.targetCourseName.isNotBlank() && adj.targetCourseName != adj.courseName) {
+                                        "${adj.courseName} → ${adj.targetCourseName}"
+                                    } else {
+                                        adj.courseName
+                                    }
+                                    Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         CourseAdjustmentEngine.describe(adj),
                                         style = MaterialTheme.typography.bodySmall,
