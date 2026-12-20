@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
   <img src="https://img.shields.io/badge/Version-0.9.1-orange" alt="Version 0.9.1" />
+  <img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" />
 </p>
 
 ---
@@ -179,3 +180,9 @@ keyPassword=你的密钥密码
 ## 免责声明
 
 本项目为非官方第三方开源客户端，与长江大学及上海树维公司无任何隶属关系，仅供本校学生个人学习与日常查询课表使用。请严格遵守学校网络与信息安全相关规定，切勿高频刷接口或用于任何违规用途。
+
+---
+
+## 开源协议
+
+本项目使用MITNC-1.0协议。
