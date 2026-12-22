@@ -11,6 +11,10 @@ import com.zichen.yueams.data.CourseAdjustment
 import com.zichen.yueams.data.CourseTableData
 import com.zichen.yueams.data.CustomCourse
 import com.zichen.yueams.data.DayOverride
+import com.zichen.yueams.data.EvaluationForm
+import com.zichen.yueams.data.EvaluationLessonItem
+import com.zichen.yueams.data.EvaluationListData
+import com.zichen.yueams.data.EvaluationTarget
 import com.zichen.yueams.data.ExamBatch
 import com.zichen.yueams.data.GradeHistory
 import com.zichen.yueams.data.HolidayDay
@@ -23,6 +27,7 @@ import com.zichen.yueams.net.Eams
 import com.zichen.yueams.net.SessionExpiredException
 import com.zichen.yueams.notify.LiveClassNotifier
 import com.zichen.yueams.parse.EamsParser
+import com.zichen.yueams.parse.EvaluationParser
 import com.zichen.yueams.update.CloudNotice
 import com.zichen.yueams.update.UpdateInfo
 import com.zichen.yueams.update.UpdateLogic
@@ -95,6 +100,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val exams = MutableStateFlow(Load<TableData?>())
     val profile = MutableStateFlow(Load<List<Pair<String, String>>>())
     val plan = MutableStateFlow(Load<List<Pair<String, String>>>())
+    val evaluations = MutableStateFlow(Load<EvaluationListData>())
+    val evaluationForm = MutableStateFlow(Load<EvaluationForm>())
+
+    private val _activeEvaluationLesson = MutableStateFlow<EvaluationLessonItem?>(null)
+    val activeEvaluationLesson: StateFlow<EvaluationLessonItem?> = _activeEvaluationLesson.asStateFlow()
+
+    private val _activeEvaluationTarget = MutableStateFlow<EvaluationTarget?>(null)
+    val activeEvaluationTarget: StateFlow<EvaluationTarget?> = _activeEvaluationTarget.asStateFlow()
+
+    private val _evaluationSubmitting = MutableStateFlow(false)
+    val evaluationSubmitting: StateFlow<Boolean> = _evaluationSubmitting.asStateFlow()
+
+    private val _evaluationSubmitMessage = MutableStateFlow<String?>(null)
+    val evaluationSubmitMessage: StateFlow<String?> = _evaluationSubmitMessage.asStateFlow()
 
     private val _selectedBatch = MutableStateFlow<String?>(null)
     val selectedBatch: StateFlow<String?> = _selectedBatch.asStateFlow()
@@ -191,6 +210,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         exams.value = Load()
         profile.value = Load()
         plan.value = Load()
+        evaluations.value = Load()
+        evaluationForm.value = Load()
+        _activeEvaluationLesson.value = null
+        _activeEvaluationTarget.value = null
+        _evaluationSubmitting.value = false
+        _evaluationSubmitMessage.value = null
         _selectedBatch.value = null
         _semesters.value = null
         _semesterId.value = null
@@ -394,6 +419,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val batch = examBatches.value.data?.let { pickBatch(sid, it) }
         _selectedBatch.value = batch
         if (batch != null) fromCache(exams, "exam_$batch", EamsParser::parseExams) else exams.value = Load()
+        fromCache(evaluations, "eval_$sid", EvaluationParser::parseEvaluationList)
     }
 
     // ------------------------------------------------------------------ features
@@ -541,6 +567,114 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             validateRaw = { it.contains("infoTable") || it.contains("计划完成情况") },
             parse = { EamsParser.parseKeyValues(it, "table.infoTable") },
         )
+    }
+
+    // ------------------------------------------------------------------ teaching evaluation
+
+    fun refreshEvaluations(targetSemesterId: String? = _semesterId.value) {
+        viewModelScope.launch {
+            loadEvaluations(targetSemesterId)
+        }
+    }
+
+    private suspend fun loadEvaluations(targetSemesterId: String? = _semesterId.value) {
+        val sid = targetSemesterId ?: _semesterId.value
+        val cacheKey = "eval_${sid ?: DEFAULT_TERM_KEY}"
+        load(
+            state = evaluations,
+            key = cacheKey,
+            fetch = {
+                if (sid != null) {
+                    client.post(
+                        Eams.EVALUATE_LIST,
+                        mapOf("project.id" to "1", "semester.id" to sid),
+                        ajax = false,
+                    )
+                } else {
+                    client.get(Eams.EVALUATE_LIST, ajax = false)
+                }
+            },
+            validateRaw = {
+                it.contains("gridtable") ||
+                    it.contains("量化评教") ||
+                    it.contains("stdEvaluate") ||
+                    it.contains("评教")
+            },
+            parse = EvaluationParser::parseEvaluationList,
+        )
+    }
+
+    fun openEvaluationForm(target: EvaluationTarget, lesson: EvaluationLessonItem? = _activeEvaluationLesson.value) {
+        _activeEvaluationLesson.value = lesson
+        _activeEvaluationTarget.value = target
+        viewModelScope.launch {
+            evaluationForm.value = Load(loading = true)
+            try {
+                val html = client.get(target.path, target.params, ajax = false)
+                val parsed = EvaluationParser.parseEvaluationForm(html)
+                evaluationForm.value = Load(parsed, updatedAt = System.currentTimeMillis())
+            } catch (e: Throwable) {
+                evaluationForm.value = Load(error = handle(e))
+            }
+        }
+    }
+
+    fun clearEvaluationForm() {
+        _activeEvaluationLesson.value = null
+        _activeEvaluationTarget.value = null
+        evaluationForm.value = Load()
+    }
+
+    fun reloadEvaluationAfterLogin() {
+        val target = _activeEvaluationTarget.value
+        if (target != null) {
+            openEvaluationForm(target, _activeEvaluationLesson.value)
+        } else {
+            refreshEvaluations()
+        }
+    }
+
+    fun clearEvaluationSubmitMessage() {
+        _evaluationSubmitMessage.value = null
+    }
+
+    fun submitEvaluation(
+        form: EvaluationForm,
+        formFields: Map<String, String>,
+        onSuccess: () -> Unit,
+    ) {
+        if (_evaluationSubmitting.value) return
+        viewModelScope.launch {
+            _evaluationSubmitting.value = true
+            try {
+                val resp = client.post(form.submitAction, formFields, ajax = false)
+                val err = EvaluationParser.detectSubmissionError(resp)
+                if (err != null) {
+                    throw IOException(err)
+                }
+                val sid = formFields["semester.id"]?.takeIf { it.isNotBlank() } ?: _semesterId.value
+                val cacheKey = "eval_${sid ?: DEFAULT_TERM_KEY}"
+                if (resp.contains("gridtable")) {
+                    runCatching { EvaluationParser.parseEvaluationList(resp) }
+                        .onSuccess { parsed ->
+                            cache.put(cacheKey, resp)
+                            evaluations.value = Load(parsed, updatedAt = System.currentTimeMillis())
+                        }
+                        .onFailure {
+                            loadEvaluations(sid)
+                        }
+                } else {
+                    loadEvaluations(sid)
+                }
+                _evaluationSubmitMessage.value = "评教提交成功"
+                clearEvaluationForm()
+                onSuccess()
+            } catch (e: Throwable) {
+                _evaluationSubmitMessage.value = "提交失败：${handle(e)}"
+            } finally {
+                _evaluationSubmitting.value = false
+            }
+        }
     }
 
     // ------------------------------------------------------------------ app updates & cloud notice

@@ -1,11 +1,11 @@
 {
-  "versionCode": 30,
-  "versionName": "0.9.1",
-  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.1-release.apk",
-  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v0.9.1/yangtzeu-eams-v0.9.1-release.apk",
-  "sha256": "82f0eeeda534baede5991db0a45961aca9ff0b34ba0db5fc5f43e0077186a397",
-  "sizeBytes": 2020807,
-  "releaseNotes": "1. 支持自定义新增课程、自定义课程时间\n2. 修复了在部分系统下无法占用全部屏幕的 Bug",
+  "versionCode": 31,
+  "versionName": "0.9.2",
+  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.2-release.apk",
+  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v0.9.2/yangtzeu-eams-v0.9.2-release.apk",
+  "sha256": "666b0c65d8c96daf9349fc88007f3f611ddfed7cb88e584c94f4812dc7c405d7",
+  "sizeBytes": 2053571,
+  "releaseNotes": "1. 新增“量化评教”界面，支持在软件内一键提交，而非打开网页版评教\n2. 优化“我的”与“设置”页面的显示逻辑。",
   "forceUpdate": false,
   "minSupportedVersionCode": 0,
   "notice": {

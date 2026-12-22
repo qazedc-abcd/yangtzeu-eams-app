@@ -93,6 +93,8 @@ private fun MainRoot(vm: AppViewModel = viewModel()) {
     val updateState by vm.updateState.collectAsState()
     var showPortal by rememberSaveable { mutableStateOf(false) }
     var reopenPortalAfterLogin by rememberSaveable { mutableStateOf(false) }
+    var showEvaluations by rememberSaveable { mutableStateOf(false) }
+    var reopenEvaluationsAfterLogin by rememberSaveable { mutableStateOf(false) }
     var showHolidaySettings by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val ctx = LocalContext.current
@@ -101,19 +103,34 @@ private fun MainRoot(vm: AppViewModel = viewModel()) {
         vm.checkForUpdates(manual = false)
     }
 
+    LaunchedEffect(updateState.statusMessage) {
+        updateState.statusMessage?.let { msg ->
+            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            vm.clearUpdateStatusMessage()
+        }
+    }
+
     when {
         showOnboarding -> OnboardingScreen(vm)
         needLogin -> LoginScreen(
             canCancel = true,
             onCancel = {
                 reopenPortalAfterLogin = false
+                reopenEvaluationsAfterLogin = false
                 vm.cancelLogin()
             },
             onLoggedIn = {
-                val reopen = reopenPortalAfterLogin
+                val reopenPortal = reopenPortalAfterLogin
+                val reopenEval = reopenEvaluationsAfterLogin || showEvaluations
                 reopenPortalAfterLogin = false
-                vm.onLoggedIn(refreshAll = !reopen)
-                if (reopen) showPortal = true
+                reopenEvaluationsAfterLogin = false
+                vm.onLoggedIn(refreshAll = !reopenPortal && !reopenEval)
+                if (reopenPortal) {
+                    showPortal = true
+                } else if (reopenEval) {
+                    showEvaluations = true
+                    vm.reloadEvaluationAfterLogin()
+                }
             },
         )
         showPortal -> PortalScreen(
@@ -122,6 +139,17 @@ private fun MainRoot(vm: AppViewModel = viewModel()) {
                 showPortal = false
                 reopenPortalAfterLogin = true
                 vm.markSessionExpiredAndRequestLogin()
+            },
+        )
+        showEvaluations -> EvaluationScreen(
+            vm = vm,
+            onClose = {
+                vm.clearEvaluationForm()
+                showEvaluations = false
+            },
+            onRequestLogin = {
+                reopenEvaluationsAfterLogin = true
+                vm.requestLogin()
             },
         )
         showHolidaySettings -> HolidaySettingsScreen(vm, onClose = { showHolidaySettings = false })
@@ -230,6 +258,14 @@ private fun MainRoot(vm: AppViewModel = viewModel()) {
                             )
                             else -> ProfileScreen(
                                 vm = vm,
+                                onOpenEvaluations = {
+                                    if (sessionExpired && vm.evaluations.value.data == null) {
+                                        reopenEvaluationsAfterLogin = true
+                                        vm.requestLogin()
+                                    } else {
+                                        showEvaluations = true
+                                    }
+                                },
                                 onOpenPortal = {
                                     if (sessionExpired) {
                                         reopenPortalAfterLogin = true

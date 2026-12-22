@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Target%20SDK-36%20(Android%2016)-4285F4" alt="Target SDK 36" />
   <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
-  <img src="https://img.shields.io/badge/Version-0.9.1-orange" alt="Version 0.9.1" />
+  <img src="https://img.shields.io/badge/Version-0.9.2-orange" alt="Version 0.9.2" />
   <img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" />
 </p>
 
@@ -20,10 +20,10 @@
 **长大教务（YangtzeU EAMS）** 采用 **Kotlin + Jetpack Compose** 原生开发，结合 **Material 3（支持 Android 12+ 动态取色）** 与简洁圆角卡片设计，针对长江大学校园网 / 深信服 aTrust 与老版树维教务系统做了深度适配。
 
 - **应用包名**：`com.zccc.yu.jwc`
-- **当前版本**：`0.9.1`（`versionCode = 30`）
+- **当前版本**：`0.9.2`（`versionCode = 31`）
 - **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
 - **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
-- **安装包下载**：[v0.9.1 直链下载](https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.1-release.apk) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.1) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
+- **安装包下载**：[v0.9.2 直链下载](https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.2-release.apk) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.2) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
 - **项目介绍页**：[https://yujwc.zichenccc.cn/](https://yujwc.zichenccc.cn/)（[GitHub Pages](https://qazedc-abcd.github.io/yangtzeu-eams-app/)）
 
 ---
@@ -72,8 +72,9 @@
 - **全页面一键全量 6 步同步**：课表、成绩、考试、我的等页面顶部统一刷新入口，一键按安全间隔同步全部 6 项教务数据（含全部历史成绩），实时展示全局进度条，并在遇会话过期时自动短路中断。
 - **成绩查询**：支持按学期查看与全部历史成绩（含必修汇总与学分加权绩点），点击卡片展开完整明细。
 - **考试安排**：自动读取考试批次，突出展示考试时间、考场地点与座位号。
+- **原生量化评教**：原生适配树维 EAMS 量化评教，支持按学期查看评教进度与筛选待评课程、多教师分别评教、问卷一键快捷填充（仍可逐题微调）、实时总分计算、必答/冲突校验与二次确认提交。
 - **学籍与培养计划**：展示学籍详情与计划完成概览。
-- **内置完整网页版教务（掉线无缝重登）**：共享同一套登录态，可直接办理选课、量化评教、站内消息等原生未覆盖功能；通过请求头代理剥离 Android WebView 默认附带的 `X-Requested-With` 头解决白屏与菜单缺失问题，并自动拦截登录态失效跳转引导重登，登录完成后自动回到网页版教务。
+- **内置完整网页版教务（掉线无缝重登）**：共享同一套登录态，可直接办理选课、培养方案、站内消息等其他网页端功能；通过请求头代理剥离 Android WebView 默认附带的 `X-Requested-With` 头解决白屏与菜单缺失问题，并自动拦截登录态失效跳转引导重登，登录完成后自动回到网页版教务。
 
 ### 8. 云端检查更新与远程公告
 - **主备双节点检查更新**：优先请求 `upd.yujwc.zichenccc.cn`，失败时自动回退至 GitHub Pages（`yujwc.zichenccc.cn/update.json`），同时支持云端公告展示与已读状态记录。

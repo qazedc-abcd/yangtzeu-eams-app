@@ -37,5 +37,8 @@ object Eams {
     const val EXAM_TABLE = "/eams/stdExamTable!examTable.action"
     const val STD_DETAIL = "/eams/stdDetail.action"
     const val PLAN_COMPL = "/eams/myPlanCompl.action"
+    const val EVALUATE_LIST = "/eams/quality/stdEvaluate.action"
+    const val EVALUATE_ANSWER = "/eams/quality/stdEvaluate!answer.action"
+    const val EVALUATE_SUBMIT = "/eams/quality/stdEvaluate!finishAnswer.action"
     const val LOGOUT = "/eams/logout.action"
 }

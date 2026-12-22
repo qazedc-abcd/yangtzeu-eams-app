@@ -1,6 +1,7 @@
 package com.zichen.yueams.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -25,7 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,9 +62,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.zichen.yueams.App
 import com.zichen.yueams.data.CourseAdjustmentEngine
 import com.zichen.yueams.data.PeriodTime
 import com.zichen.yueams.data.ScheduleConfig
@@ -90,12 +97,14 @@ fun ScheduleSettingsScreen(
     val holidaySyncMsg by vm.holidaySyncMessage.collectAsState()
     val dayOverrides by vm.dayOverrides.collectAsState()
     val courseAdjustments by vm.courseAdjustments.collectAsState()
+    val updateState by vm.updateState.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
     var editingPeriod by remember { mutableStateOf<PeriodTime?>(null) }
     var editingMorning by remember { mutableStateOf(false) }
     var editingEvening by remember { mutableStateOf(false) }
     var showAdjustmentsDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
     var pendingDemoAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -129,7 +138,7 @@ fun ScheduleSettingsScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = { vm.resetScheduleConfig() }) { Text("恢复默认") }
+                    TextButton(onClick = { vm.resetScheduleConfig() }) { Text("恢复默认作息") }
                 },
             )
         },
@@ -139,7 +148,139 @@ fun ScheduleSettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 0. 上课与考试实时动态通知（类灵动岛 / Android 16 Live Updates）
+            // 1. 学期与显示（置顶）
+            item {
+                SectionCard("学期与显示") {
+                    val startLabel = termStart?.let { LocalDate.ofEpochDay(it).toString() + "（第 1 周周一）" } ?: "未设置"
+                    ListItem(
+                        modifier = Modifier.clickable { showDatePicker = true },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("自定义学期第一周日期") },
+                        supportingContent = { Text("当前：$startLabel（选择第一周内任意一天将自动对齐到周一）") },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("始终显示周末") },
+                        supportingContent = { Text("关闭后仅当周末有课或晚自习时显示") },
+                        trailingContent = {
+                            Switch(checked = showWeekend, onCheckedChange = { vm.setShowWeekend(it) })
+                        },
+                    )
+                }
+            }
+
+            // 2. 法定节假日与调休调课
+            item {
+                SectionCard("法定节假日与调休调课") {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("法定节假日自动放假") },
+                        supportingContent = { Text("法定放假日自动隐藏当天课程与自习，也不弹上课胶囊") },
+                        trailingContent = {
+                            Switch(checked = autoSkipHoliday, onCheckedChange = { vm.setAutoSkipHoliday(it) })
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    ListItem(
+                        modifier = Modifier.clickable { onOpenHolidays() },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("管理调休补课与停课安排") },
+                        supportingContent = {
+                            val yearInfo = if (holidayYears.isEmpty()) "尚未同步节假日库" else "已同步 ${holidayYears.joinToString("、")} 年"
+                            Text("$yearInfo · 已设 ${dayOverrides.size} 条调课/停课规则")
+                        },
+                        trailingContent = { Text("管理", color = MaterialTheme.colorScheme.primary) },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    ListItem(
+                        modifier = Modifier.clickable { showAdjustmentsDialog = true },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("单节课程调课与停课记录") },
+                        supportingContent = {
+                            Text("已设 ${courseAdjustments.size} 条单课调课 · 可在课表页长按课程方块拖动，或点右上角菜单管理")
+                        },
+                        trailingContent = {
+                            if (courseAdjustments.isNotEmpty()) {
+                                TextButton(onClick = { vm.clearCourseAdjustments() }) {
+                                    Text("清空", color = MaterialTheme.colorScheme.error)
+                                }
+                            } else {
+                                Text("说明", color = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (holidaySyncMsg != null) {
+                            Text(holidaySyncMsg!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        FilledTonalButton(onClick = { vm.syncHolidays() }, enabled = !holidaySyncing) {
+                            Text(if (holidaySyncing) "正在同步法定节假日…" else "同步当年/次年法定节假日")
+                        }
+                    }
+                }
+            }
+
+            // 3. 早晚自习设置
+            item {
+                SectionCard("早晚自习（大一常用）") {
+                    StudyEditorBlock(
+                        title = "早自习",
+                        subtitle = "默认 07:20-07:55 · 周一至周五",
+                        cfg = config.morningStudy,
+                        onToggle = {
+                            vm.updateScheduleConfig(config.copy(morningStudy = config.morningStudy.copy(enabled = it)))
+                        },
+                        onEditTime = { editingMorning = true },
+                        onToggleDay = { d ->
+                            val next = config.morningStudy.days.toMutableSet().apply { if (!add(d)) remove(d) }
+                            vm.updateScheduleConfig(config.copy(morningStudy = config.morningStudy.copy(days = next)))
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    StudyEditorBlock(
+                        title = "晚自习",
+                        subtitle = "默认 19:00-21:00 · 周日、周一至周四（与课程冲突时以课程为主）",
+                        cfg = config.eveningStudy,
+                        onToggle = {
+                            vm.updateScheduleConfig(config.copy(eveningStudy = config.eveningStudy.copy(enabled = it)))
+                        },
+                        onEditTime = { editingEvening = true },
+                        onToggleDay = { d ->
+                            val next = config.eveningStudy.days.toMutableSet().apply { if (!add(d)) remove(d) }
+                            vm.updateScheduleConfig(config.copy(eveningStudy = config.eveningStudy.copy(days = next)))
+                        },
+                    )
+                }
+            }
+
+            // 4. 5 大节作息时间自定义
+            item {
+                SectionCard("作息时间段（长大默认 5 大节）") {
+                    config.periods.forEachIndexed { idx, p ->
+                        if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        ListItem(
+                            modifier = Modifier.clickable { editingPeriod = p },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text("第 ${p.index} 大节") },
+                            supportingContent = { Text("${p.start} - ${p.end}") },
+                            trailingContent = { Text("编辑", color = MaterialTheme.colorScheme.primary) },
+                        )
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        OutlinedButton(
+                            onClick = { vm.resetScheduleConfig() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("一键恢复长江大学默认作息与自习时间")
+                        }
+                    }
+                }
+            }
+
+            // 5. 上课与考试实时动态通知（类灵动岛 / Android 16 Live Updates）
             item {
                 SectionCard("上课与考试动态通知（实时胶囊）") {
                     ListItem(
@@ -212,135 +353,64 @@ fun ScheduleSettingsScreen(
                 }
             }
 
-            // 1. 学期第一周 & 周末显示
+            // 6. 更多（更新、账号、缓存与诊断）
             item {
-                SectionCard("学期与显示") {
-                    val startLabel = termStart?.let { LocalDate.ofEpochDay(it).toString() + "（第 1 周周一）" } ?: "未设置"
-                    ListItem(
-                        modifier = Modifier.clickable { showDatePicker = true },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text("自定义学期第一周日期") },
-                        supportingContent = { Text("当前：$startLabel（选择第一周内任意一天将自动对齐到周一）") },
+                SectionCard("更多") {
+                    SettingsActionRow(
+                        icon = Icons.Default.Info,
+                        title = "检查更新",
+                        subtitle = if (updateState.checking) "正在检查云端更新…" else "当前版本 v${vm.currentVersionName} · 点击检查新版",
+                        onClick = { vm.checkForUpdates(manual = true) },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text("始终显示周末") },
-                        supportingContent = { Text("关闭后仅当周末有课或晚自习时显示") },
-                        trailingContent = {
-                            Switch(checked = showWeekend, onCheckedChange = { vm.setShowWeekend(it) })
-                        },
+                    SettingsActionRow(
+                        icon = Icons.Default.Info,
+                        title = "查看使用向导",
+                        subtitle = "重新浏览离线说明、双层登录与自习快捷设置",
+                        onClick = { vm.reopenOnboarding() },
                     )
-                }
-            }
-
-            // 1.5 法定节假日与调休调课
-            item {
-                SectionCard("法定节假日与调休调课") {
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text("法定节假日自动放假") },
-                        supportingContent = { Text("法定放假日自动隐藏当天课程与自习，也不弹上课胶囊") },
-                        trailingContent = {
-                            Switch(checked = autoSkipHoliday, onCheckedChange = { vm.setAutoSkipHoliday(it) })
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SettingsActionRow(
+                        icon = Icons.Default.Lock,
+                        title = "登录 / 切换账号",
+                        subtitle = "aTrust 统一认证与教务系统登录（支持短信验证）",
+                        onClick = { vm.requestLogin() },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    SettingsActionRow(
+                        icon = Icons.Default.Delete,
+                        title = "清除已保存的教务密码与缓存",
+                        subtitle = "仅清除本机离线缓存与自动填充记录",
+                        onClick = {
+                            App.instance.creds.clear()
+                            App.instance.prefs.rememberEamsPassword = false
+                            vm.clearCache()
+                            Toast.makeText(ctx, "已清除本机缓存与保存的教务密码", Toast.LENGTH_SHORT).show()
                         },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    ListItem(
-                        modifier = Modifier.clickable { onOpenHolidays() },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text("管理调休补课与停课安排") },
-                        supportingContent = {
-                            val yearInfo = if (holidayYears.isEmpty()) "尚未同步节假日库" else "已同步 ${holidayYears.joinToString("、")} 年"
-                            Text("$yearInfo · 已设 ${dayOverrides.size} 条调课/停课规则")
-                        },
-                        trailingContent = { Text("管理", color = MaterialTheme.colorScheme.primary) },
-                    )
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    ListItem(
-                        modifier = Modifier.clickable { showAdjustmentsDialog = true },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text("单节课程调课与停课记录") },
-                        supportingContent = {
-                            Text("已设 ${courseAdjustments.size} 条单课调课 · 可在课表页长按课程方块拖动，或点右上角菜单管理")
-                        },
-                        trailingContent = {
-                            if (courseAdjustments.isNotEmpty()) {
-                                TextButton(onClick = { vm.clearCourseAdjustments() }) {
-                                    Text("清空", color = MaterialTheme.colorScheme.error)
-                                }
-                            } else {
-                                Text("说明", color = MaterialTheme.colorScheme.primary)
+                    SettingsActionRow(
+                        icon = Icons.Default.Share,
+                        title = "导出调试数据（含请求日志）",
+                        subtitle = "如遇连接或解析异常，可导出日志与响应排查",
+                        onClick = {
+                            val dump = vm.debugDump()
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "长大教务调试数据")
+                                putExtra(Intent.EXTRA_TEXT, dump.take(200_000))
                             }
+                            ctx.startActivity(Intent.createChooser(send, "分享调试数据"))
                         },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (holidaySyncMsg != null) {
-                            Text(holidaySyncMsg!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                        FilledTonalButton(onClick = { vm.syncHolidays() }, enabled = !holidaySyncing) {
-                            Text(if (holidaySyncing) "正在同步法定节假日…" else "同步当年/次年法定节假日")
-                        }
-                    }
-                }
-            }
-
-            // 2. 早晚自习设置
-            item {
-                SectionCard("早晚自习（大一常用）") {
-                    StudyEditorBlock(
-                        title = "早自习",
-                        subtitle = "默认 07:20-07:55 · 周一至周五",
-                        cfg = config.morningStudy,
-                        onToggle = {
-                            vm.updateScheduleConfig(config.copy(morningStudy = config.morningStudy.copy(enabled = it)))
-                        },
-                        onEditTime = { editingMorning = true },
-                        onToggleDay = { d ->
-                            val next = config.morningStudy.days.toMutableSet().apply { if (!add(d)) remove(d) }
-                            vm.updateScheduleConfig(config.copy(morningStudy = config.morningStudy.copy(days = next)))
-                        },
+                    SettingsActionRow(
+                        icon = Icons.AutoMirrored.Filled.ExitToApp,
+                        title = "退出登录",
+                        subtitle = "清空会话 Cookie 与离线数据",
+                        onClick = { showLogoutConfirm = true },
+                        tint = MaterialTheme.colorScheme.error,
                     )
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    StudyEditorBlock(
-                        title = "晚自习",
-                        subtitle = "默认 19:00-21:00 · 周日、周一至周四（与课程冲突时以课程为主）",
-                        cfg = config.eveningStudy,
-                        onToggle = {
-                            vm.updateScheduleConfig(config.copy(eveningStudy = config.eveningStudy.copy(enabled = it)))
-                        },
-                        onEditTime = { editingEvening = true },
-                        onToggleDay = { d ->
-                            val next = config.eveningStudy.days.toMutableSet().apply { if (!add(d)) remove(d) }
-                            vm.updateScheduleConfig(config.copy(eveningStudy = config.eveningStudy.copy(days = next)))
-                        },
-                    )
-                }
-            }
-
-            // 3. 5 大节作息时间自定义
-            item {
-                SectionCard("作息时间段（长大默认 5 大节）") {
-                    config.periods.forEachIndexed { idx, p ->
-                        if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                        ListItem(
-                            modifier = Modifier.clickable { editingPeriod = p },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            headlineContent = { Text("第 ${p.index} 大节") },
-                            supportingContent = { Text("${p.start} - ${p.end}") },
-                            trailingContent = { Text("编辑", color = MaterialTheme.colorScheme.primary) },
-                        )
-                    }
-                }
-            }
-
-            item {
-                OutlinedButton(
-                    onClick = { vm.resetScheduleConfig() },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("一键恢复长江大学默认作息与自习时间")
                 }
             }
         }
@@ -463,6 +533,39 @@ fun ScheduleSettingsScreen(
             },
         )
     }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = { Text("退出登录？") },
+            text = { Text("会清空当前会话 Cookie 和本机缓存，下次同步需要重新经过 aTrust 登录。") },
+            confirmButton = {
+                TextButton(onClick = { showLogoutConfirm = false; vm.logout() }) {
+                    Text("退出", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { showLogoutConfirm = false }) { Text("取消") } },
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = { Icon(icon, null, tint = tint) },
+        headlineContent = {
+            Text(title, color = if (tint == MaterialTheme.colorScheme.error) tint else Color.Unspecified)
+        },
+        supportingContent = { Text(subtitle) },
+    )
 }
 
 @Composable
