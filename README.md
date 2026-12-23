@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Target%20SDK-36%20(Android%2016)-4285F4" alt="Target SDK 36" />
   <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
-  <img src="https://img.shields.io/badge/Version-0.9.2-orange" alt="Version 0.9.2" />
+  <img src="https://img.shields.io/badge/Version-0.9.3.2-orange" alt="Version 0.9.3.2" />
   <img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" />
 </p>
 
@@ -20,10 +20,10 @@
 **长大教务（YangtzeU EAMS）** 采用 **Kotlin + Jetpack Compose** 原生开发，结合 **Material 3（支持 Android 12+ 动态取色）** 与简洁圆角卡片设计，针对长江大学校园网 / 深信服 aTrust 与老版树维教务系统做了深度适配。
 
 - **应用包名**：`com.zccc.yu.jwc`
-- **当前版本**：`0.9.2`（`versionCode = 31`）
+- **当前版本**：`0.9.3.2`（`versionCode = 33`）
 - **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
 - **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
-- **安装包下载**：[v0.9.2 直链下载](https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.2-release.apk) ｜ [GitHub Releases](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.2) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
+- **安装包下载**：[GitHub Releases (v0.9.3.2)](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v0.9.3.2) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
 - **项目介绍页**：[https://yujwc.zichenccc.cn/](https://yujwc.zichenccc.cn/)（[GitHub Pages](https://qazedc-abcd.github.io/yangtzeu-eams-app/)）
 
 ---
@@ -73,18 +73,21 @@
 - **成绩查询**：支持按学期查看与全部历史成绩（含必修汇总与学分加权绩点），点击卡片展开完整明细。
 - **考试安排**：自动读取考试批次，突出展示考试时间、考场地点与座位号。
 - **原生量化评教**：原生适配树维 EAMS 量化评教，支持按学期查看评教进度与筛选待评课程、多教师分别评教、问卷一键快捷填充（仍可逐题微调）、实时总分计算、必答/冲突校验与二次确认提交。
+- **原生培养方案查询（部分开源）**：
+  - 支持在「我的 → 培养方案」查看全校多学院、多版本（2023 版 / 2026 级）结构化培养方案，按学籍信息自动推荐专业并支持自由切换检索，支持按学分模块、建议学期与关键词浏览，并自动对照本地历史成绩与当前课表统计已修/在修学分进度。
+  - **部分开源说明**：培养方案功能的客户端解析、学分统计与修读进度匹配代码完全开源；清洗后的结构化培养方案数据及源 PDF 文件不随 GitHub 仓库公开发布，由独立只读云端节点按需分发并缓存于本机。
 - **学籍与培养计划**：展示学籍详情与计划完成概览。
 - **内置完整网页版教务（掉线无缝重登）**：共享同一套登录态，可直接办理选课、培养方案、站内消息等其他网页端功能；通过请求头代理剥离 Android WebView 默认附带的 `X-Requested-With` 头解决白屏与菜单缺失问题，并自动拦截登录态失效跳转引导重登，登录完成后自动回到网页版教务。
 
 ### 8. 云端检查更新与远程公告
-- **主备双节点检查更新**：优先请求 `upd.yujwc.zichenccc.cn`，失败时自动回退至 GitHub Pages（`yujwc.zichenccc.cn/update.json`），同时支持云端公告展示与已读状态记录。
+- **主备双节点检查更新**：支持主备双节点云端检查更新（主节点不可用时自动回退至 GitHub Pages 备用清单），同时支持云端公告展示与已读状态记录。
 - **SHA-256 校验与应用内安装**：应用内下载新版 APK 时展示下载进度，下载完成后强制校验 `SHA-256` 摘要，校验通过后通过 `FileProvider` 一键调起系统安装器。
 
 ---
 
 ## 隐私与安全
 
-- **零第三方后端**：除用户主动同步开源法定节假日 JSON（`NateScarlet/holiday-cn`）及只读检查应用版本更新（`upd.yujwc.zichenccc.cn` / `yujwc.zichenccc.cn/update.json` / GitHub Releases，使用独立无 Cookie 客户端）外，App 仅与长江大学官方域名直接通信，不经过任何第三方中转或统计服务器。
+- **零第三方后端**：除用户主动同步开源法定节假日 JSON（`NateScarlet/holiday-cn`）及只读检查应用版本更新与获取结构化培养方案数据（使用独立无 Cookie 客户端，不携带任何教务会话信息）外，App 仅与长江大学官方域名直接通信，不经过任何第三方中转或统计服务器。
 - **本地加密与账号隔离**：aTrust / 统一身份认证密码从不保存；教务备用密码仅在用户主动开启「记住教务密码」时，使用 **Android Keystore（AES-GCM）** 加密存储于本机私有目录。切换不同学号登录时自动清理上一账号的离线缓存与状态，并通过备份规则禁止系统云备份/设备迁移导出应用私有数据。
 - **脱敏诊断日志与严格 WebView 边界**：导出日志自动剥离 URL 中的 `ticket`、`token`、`jsessionid` 等敏感参数，且不包含学籍、联系方式等个人缓存正文；WebView 禁止混合内容并仅放行学校官方受控域名的弹窗跳转。
 

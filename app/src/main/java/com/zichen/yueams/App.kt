@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.webkit.WebView
 import com.zichen.yueams.data.CredentialStore
+import com.zichen.yueams.data.CurriculumRepository
 import com.zichen.yueams.data.HolidayStore
 import com.zichen.yueams.data.Prefs
 import com.zichen.yueams.data.RawCache
@@ -17,6 +18,7 @@ class App : Application() {
     lateinit var prefs: Prefs private set
     lateinit var holidays: HolidayStore private set
     lateinit var updater: AppUpdater private set
+    lateinit var curricula: CurriculumRepository private set
 
     override fun onCreate() {
         super.onCreate()
@@ -30,6 +32,7 @@ class App : Application() {
         prefs = Prefs(this)
         holidays = HolidayStore(this)
         updater = AppUpdater()
+        curricula = CurriculumRepository(this)
     }
 
     companion object {

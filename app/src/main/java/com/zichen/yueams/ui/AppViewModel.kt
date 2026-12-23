@@ -9,6 +9,9 @@ import com.zichen.yueams.data.AdjustmentAction
 import com.zichen.yueams.data.AdjustmentScope
 import com.zichen.yueams.data.CourseAdjustment
 import com.zichen.yueams.data.CourseTableData
+import com.zichen.yueams.data.CurriculumDetail
+import com.zichen.yueams.data.CurriculumIndex
+import com.zichen.yueams.data.CurriculumIndexEntry
 import com.zichen.yueams.data.CustomCourse
 import com.zichen.yueams.data.DayOverride
 import com.zichen.yueams.data.EvaluationForm
@@ -26,6 +29,7 @@ import com.zichen.yueams.data.TableData
 import com.zichen.yueams.net.Eams
 import com.zichen.yueams.net.SessionExpiredException
 import com.zichen.yueams.notify.LiveClassNotifier
+import com.zichen.yueams.parse.CurriculumParser
 import com.zichen.yueams.parse.EamsParser
 import com.zichen.yueams.parse.EvaluationParser
 import com.zichen.yueams.update.CloudNotice
@@ -102,6 +106,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val plan = MutableStateFlow(Load<List<Pair<String, String>>>())
     val evaluations = MutableStateFlow(Load<EvaluationListData>())
     val evaluationForm = MutableStateFlow(Load<EvaluationForm>())
+    val curriculumIndex = MutableStateFlow(Load<CurriculumIndex>())
+    val curriculumDetail = MutableStateFlow(Load<CurriculumDetail>())
+
+    private val _selectedCurriculumFile = MutableStateFlow(prefs.selectedCurriculumFile)
+    val selectedCurriculumFile: StateFlow<String?> = _selectedCurriculumFile.asStateFlow()
 
     private val _activeEvaluationLesson = MutableStateFlow<EvaluationLessonItem?>(null)
     val activeEvaluationLesson: StateFlow<EvaluationLessonItem?> = _activeEvaluationLesson.asStateFlow()
@@ -212,6 +221,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         plan.value = Load()
         evaluations.value = Load()
         evaluationForm.value = Load()
+        curriculumDetail.value = Load()
+        _selectedCurriculumFile.value = null
         _activeEvaluationLesson.value = null
         _activeEvaluationTarget.value = null
         _evaluationSubmitting.value = false
@@ -409,6 +420,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         fromCache(history, KEY_HISTORY, EamsParser::parseGradeHistory)
         fromCache(profile, KEY_PROFILE) { EamsParser.parseKeyValues(it) }
         fromCache(plan, KEY_PLAN) { EamsParser.parseKeyValues(it, "table.infoTable") }
+        loadCurriculumFromCache()
+    }
+
+    private fun loadCurriculumFromCache() {
+        val repo = app.curricula
+        val cachedIdx = repo.loadCachedIndex()
+        if (cachedIdx != null) {
+            curriculumIndex.value = Load(cachedIdx, fromCache = true, updatedAt = repo.indexUpdatedAt())
+        }
+        val selectedFile = prefs.selectedCurriculumFile
+        _selectedCurriculumFile.value = selectedFile
+        if (!selectedFile.isNullOrBlank()) {
+            val cachedDetail = repo.loadCachedDetail(selectedFile)
+            if (cachedDetail != null) {
+                curriculumDetail.value = Load(
+                    cachedDetail,
+                    fromCache = true,
+                    updatedAt = repo.detailUpdatedAt(selectedFile),
+                )
+            }
+        }
     }
 
     private fun loadFromCacheForSemester() {
@@ -636,6 +668,113 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearEvaluationSubmitMessage() {
         _evaluationSubmitMessage.value = null
+    }
+
+    // ------------------------------------------------------------------ curriculum / training plan
+
+    fun recommendedCurriculumEntry(): CurriculumIndexEntry? {
+        val entries = curriculumIndex.value.data?.entries ?: return null
+        val infoMap = profile.value.data.orEmpty().toMap()
+        return CurriculumParser.findBestMatchingEntry(
+            entries = entries,
+            profileCollege = infoMap["院系"],
+            profileMajor = infoMap["专业"],
+            studentNo = infoMap["学号"],
+        )
+    }
+
+    fun ensureCurriculumLoaded() {
+        viewModelScope.launch {
+            var idx = curriculumIndex.value.data
+            if (idx == null && !curriculumIndex.value.loading) {
+                idx = fetchCurriculumIndexInternal()
+            }
+            val currentFile = _selectedCurriculumFile.value
+            val entries = idx?.entries.orEmpty()
+            val targetEntry = when {
+                !currentFile.isNullOrBlank() -> entries.firstOrNull { it.file == currentFile }
+                else -> recommendedCurriculumEntry()
+            }
+            if (targetEntry != null) {
+                if (_selectedCurriculumFile.value != targetEntry.file) {
+                    prefs.selectedCurriculumFile = targetEntry.file
+                    _selectedCurriculumFile.value = targetEntry.file
+                }
+                if (curriculumDetail.value.data == null && !curriculumDetail.value.loading) {
+                    fetchCurriculumDetailInternal(targetEntry, forceRefresh = false)
+                }
+            }
+        }
+    }
+
+    fun refreshCurriculum(forceRefresh: Boolean = true) {
+        viewModelScope.launch {
+            val idx = fetchCurriculumIndexInternal() ?: curriculumIndex.value.data ?: return@launch
+            val currentFile = _selectedCurriculumFile.value
+            val targetEntry = when {
+                !currentFile.isNullOrBlank() -> idx.entries.firstOrNull { it.file == currentFile }
+                else -> recommendedCurriculumEntry()
+            }
+            if (targetEntry != null) {
+                if (_selectedCurriculumFile.value != targetEntry.file) {
+                    prefs.selectedCurriculumFile = targetEntry.file
+                    _selectedCurriculumFile.value = targetEntry.file
+                }
+                fetchCurriculumDetailInternal(targetEntry, forceRefresh = forceRefresh)
+            }
+        }
+    }
+
+    fun selectCurriculumEntry(entry: CurriculumIndexEntry) {
+        prefs.selectedCurriculumFile = entry.file
+        _selectedCurriculumFile.value = entry.file
+        val cached = app.curricula.loadCachedDetail(entry.file)
+        if (cached != null) {
+            curriculumDetail.value = Load(
+                cached,
+                fromCache = true,
+                updatedAt = app.curricula.detailUpdatedAt(entry.file),
+            )
+        }
+        viewModelScope.launch {
+            fetchCurriculumDetailInternal(entry, forceRefresh = false)
+        }
+    }
+
+    private suspend fun fetchCurriculumIndexInternal(): CurriculumIndex? {
+        curriculumIndex.update { it.copy(loading = true, error = null) }
+        return try {
+            val fetched = app.curricula.fetchIndex()
+            curriculumIndex.value = Load(fetched, updatedAt = System.currentTimeMillis())
+            fetched
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            val cached = app.curricula.loadCachedIndex()
+            curriculumIndex.value = Load(
+                data = cached ?: curriculumIndex.value.data,
+                error = "获取培养方案目录失败：${e.message ?: e.javaClass.simpleName}",
+                fromCache = cached != null,
+                updatedAt = app.curricula.indexUpdatedAt(),
+            )
+            cached
+        }
+    }
+
+    private suspend fun fetchCurriculumDetailInternal(entry: CurriculumIndexEntry, forceRefresh: Boolean) {
+        curriculumDetail.update { it.copy(loading = true, error = null) }
+        try {
+            val detail = app.curricula.fetchDetail(entry, forceRefresh = forceRefresh)
+            curriculumDetail.value = Load(detail, updatedAt = System.currentTimeMillis())
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            val cached = app.curricula.loadCachedDetail(entry.file)
+            curriculumDetail.value = Load(
+                data = cached ?: curriculumDetail.value.data,
+                error = "获取培养方案详情失败：${e.message ?: e.javaClass.simpleName}",
+                fromCache = cached != null,
+                updatedAt = app.curricula.detailUpdatedAt(entry.file),
+            )
+        }
     }
 
     fun submitEvaluation(

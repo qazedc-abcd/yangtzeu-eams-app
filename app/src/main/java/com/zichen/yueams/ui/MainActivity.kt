@@ -95,6 +95,7 @@ private fun MainRoot(vm: AppViewModel = viewModel()) {
     var reopenPortalAfterLogin by rememberSaveable { mutableStateOf(false) }
     var showEvaluations by rememberSaveable { mutableStateOf(false) }
     var reopenEvaluationsAfterLogin by rememberSaveable { mutableStateOf(false) }
+    var showCurriculum by rememberSaveable { mutableStateOf(false) }
     var showHolidaySettings by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val ctx = LocalContext.current
@@ -151,6 +152,10 @@ private fun MainRoot(vm: AppViewModel = viewModel()) {
                 reopenEvaluationsAfterLogin = true
                 vm.requestLogin()
             },
+        )
+        showCurriculum -> CurriculumScreen(
+            vm = vm,
+            onClose = { showCurriculum = false },
         )
         showHolidaySettings -> HolidaySettingsScreen(vm, onClose = { showHolidaySettings = false })
         else -> {
@@ -266,6 +271,7 @@ private fun MainRoot(vm: AppViewModel = viewModel()) {
                                         showEvaluations = true
                                     }
                                 },
+                                onOpenCurriculum = { showCurriculum = true },
                                 onOpenPortal = {
                                     if (sessionExpired) {
                                         reopenPortalAfterLogin = true

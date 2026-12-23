@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,12 +54,14 @@ import androidx.compose.ui.unit.dp
 fun ProfileScreen(
     vm: AppViewModel,
     onOpenEvaluations: () -> Unit,
+    onOpenCurriculum: () -> Unit,
     onOpenPortal: () -> Unit,
     onOpenScheduleSettings: () -> Unit,
 ) {
     val profile by vm.profile.collectAsState()
     val plan by vm.plan.collectAsState()
     val evaluations by vm.evaluations.collectAsState()
+    val curriculumDetail by vm.curriculumDetail.collectAsState()
     var showDetail by remember { mutableStateOf(false) }
 
     val infoMap = remember(profile.data) { profile.data.orEmpty().toMap() }
@@ -73,6 +76,16 @@ fun ProfileScreen(
             list == null || list.totalCount == 0 -> "查看本学期评教进度并在线填写提交"
             list.pendingCount == 0 -> "本学期 ${list.totalCount} 门课程已全部完成评教"
             else -> "已完成 ${list.completedCount} / ${list.totalCount} 门 · 还有 ${list.pendingCount} 门待评教"
+        }
+    }
+
+    val curriculumSubtitle = remember(curriculumDetail.data) {
+        val d = curriculumDetail.data
+        if (d != null) {
+            val ed = d.meta.edition.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+            "当前：${d.meta.major}$ed · 共 ${d.courses.size} 门课程"
+        } else {
+            "查看各专业学分结构、学期课表路线并与成绩对照"
         }
     }
 
@@ -155,6 +168,14 @@ fun ProfileScreen(
                         )
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         ProfileActionRow(
+                            icon = Icons.Default.Star,
+                            title = "培养方案",
+                            subtitle = curriculumSubtitle,
+                            onClick = onOpenCurriculum,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        ProfileActionRow(
                             icon = Icons.Default.Refresh,
                             title = "刷新缓存数据",
                             subtitle = "一键按安全间隔同步课表、成绩、历史成绩、考试与学籍",
@@ -164,7 +185,7 @@ fun ProfileScreen(
                         ProfileActionRow(
                             icon = Icons.Default.Info,
                             title = "完整网页版教务",
-                            subtitle = "选课、培养方案、站内消息等网页端功能",
+                            subtitle = "选课、站内消息等其他网页端功能",
                             onClick = onOpenPortal,
                         )
                     }

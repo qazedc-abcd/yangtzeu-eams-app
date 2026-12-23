@@ -80,6 +80,10 @@ class Prefs(context: Context) {
         get() = sp.getString("dismissedNoticeId", null)
         set(v) = sp.edit().putString("dismissedNoticeId", v).apply()
 
+    var selectedCurriculumFile: String?
+        get() = sp.getString("selected_curriculum_file", null)
+        set(v) = sp.edit().putString("selected_curriculum_file", v).apply()
+
     /** Epoch day of the Monday of teaching week 1, per semester. */
     fun termStart(semesterId: String): Long? = sp.getLong("start_$semesterId", Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }
     fun setTermStart(semesterId: String, epochDay: Long) = sp.edit().putLong("start_$semesterId", epochDay).apply()
@@ -117,7 +121,10 @@ class Prefs(context: Context) {
 
     /** Clears per-account selection pointers and course adjustments without wiping global schedule/holiday prefs. */
     fun clearAccountState() {
-        val editor = sp.edit().remove("ids").remove("semesterId")
+        val editor = sp.edit()
+            .remove("ids")
+            .remove("semesterId")
+            .remove("selected_curriculum_file")
         sp.all.keys
             .filter { it.startsWith("exambatch_sel_") || it.startsWith("course_adj_") || it.startsWith("custom_course_") }
             .forEach { editor.remove(it) }
