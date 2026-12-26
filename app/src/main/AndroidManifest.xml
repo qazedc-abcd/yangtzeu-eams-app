@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
-        android:name="com.zichen.yueams.App"
+        android:name="com.zccc.yu.jwc.App"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -18,7 +18,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.YuEams">
         <activity
-            android:name="com.zichen.yueams.ui.MainActivity"
+            android:name="com.zccc.yu.jwc.ui.MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
@@ -29,7 +29,7 @@
         </activity>
 
         <receiver
-            android:name="com.zichen.yueams.notify.LiveClassReceiver"
+            android:name="com.zccc.yu.jwc.notify.LiveClassReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

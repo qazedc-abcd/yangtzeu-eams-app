@@ -19,8 +19,8 @@ android {
         applicationId = "com.zccc.yu.jwc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.9.3.2"
+        versionCode = 34
+        versionName = "1.0.0"
     }
 
     signingConfigs {

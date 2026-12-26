@@ -1,11 +1,11 @@
 {
-  "versionCode": 33,
-  "versionName": "0.9.3.2",
-  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v0.9.3.2-release.apk",
-  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v0.9.3.2/yangtzeu-eams-v0.9.3.2-release.apk",
-  "sha256": "aa05aacebe3591606d0306d907fd0a0087f7913c6a816dfa4f5a060dd975ecff",
-  "sizeBytes": 2088350,
-  "releaseNotes": "1. 新增原生「培养方案」界面，支持按学籍自动匹配专业、查看学分结构与按学期/关键词检索课程\n2. 支持自动对照教务历史成绩与当前课表，直观统计已修与在修学分进度",
+  "versionCode": 34,
+  "versionName": "1.0.0",
+  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v1.0.0-release.apk",
+  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v1.0.0/yangtzeu-eams-v1.0.0-release.apk",
+  "sha256": "e0c22b3768751c6f1ff7d9c9e0bd67c8df22a74edc7b33fd8cb82c59cdac297a",
+  "sizeBytes": 2109707,
+  "releaseNotes": "优化整体ui表现",
   "forceUpdate": false,
   "minSupportedVersionCode": 0,
   "notice": {
