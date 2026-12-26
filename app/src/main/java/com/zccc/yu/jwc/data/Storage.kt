@@ -63,15 +63,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("hideDuringClass", false)
         set(v) = sp.edit().putBoolean("hideDuringClass", v).apply()
 
-    var showHolidayBadges: Boolean
-        get() = sp.getBoolean("showHolidayBadges", false)
-        set(v) = sp.edit { putBoolean("showHolidayBadges", v) }
-
     fun weekPromptDismissed(key: String) = sp.getBoolean("weekPromptDismissed_$key", false)
     fun dismissWeekPrompt(key: String) = sp.edit { putBoolean("weekPromptDismissed_$key", true) }
 
     var autoSkipHoliday: Boolean
-        get() = sp.getBoolean("autoSkipHoliday", true)
+        get() = sp.getBoolean("autoSkipHoliday", false)
         set(v) = sp.edit().putBoolean("autoSkipHoliday", v).apply()
 
     var dayOverrides: List<DayOverride>

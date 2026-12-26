@@ -95,7 +95,6 @@ fun ScheduleSettingsScreen(
     val liveNotify by vm.liveNotifyEnabled.collectAsState()
     val hideDuringClass by vm.hideDuringClass.collectAsState()
     val autoSkipHoliday by vm.autoSkipHoliday.collectAsState()
-    val showHolidayBadges by vm.showHolidayBadges.collectAsState()
     val holidayYears by vm.holidayYears.collectAsState()
     val holidaySyncing by vm.holidaySyncing.collectAsState()
     val holidaySyncMsg by vm.holidaySyncMessage.collectAsState()
@@ -206,19 +205,10 @@ fun ScheduleSettingsScreen(
                 SectionCard("法定节假日与调休调课") {
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text("在课表显示法定节假日标记") },
-                        supportingContent = { Text("显示节日和补班标记。关闭后仍保留手动调课、停课标记，不改变放假规则。") },
+                        headlineContent = { Text("隐藏法定放假日的课程") },
+                        supportingContent = { Text("开启后隐藏当天常规课程和自习，并暂停对应提醒。手动安排的补课仍会显示。") },
                         trailingContent = {
-                            Switch(checked = showHolidayBadges, onCheckedChange = vm::setShowHolidayBadges)
-                        },
-                    )
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = { Text("法定节假日自动放假") },
-                        supportingContent = { Text("法定放假日自动隐藏当天课程与自习，也不弹上课胶囊") },
-                        trailingContent = {
-                            Switch(checked = autoSkipHoliday, onCheckedChange = { vm.setAutoSkipHoliday(it) })
+                            Switch(checked = autoSkipHoliday, onCheckedChange = vm::setAutoSkipHoliday)
                         },
                     )
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))

@@ -183,7 +183,6 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val adjustments by vm.courseAdjustments.collectAsState()
     val customCourses by vm.customCourses.collectAsState()
     val autoSkipHoliday by vm.autoSkipHoliday.collectAsState()
-    val showHolidayBadges by vm.showHolidayBadges.collectAsState()
     val overrideMap = remember(overrides) { overrides.associateBy { it.date } }
     val data = state.data
     val adjustedMax = remember(adjustments, customCourses) {
@@ -394,7 +393,6 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
                     overrides = overrideMap,
                     adjustments = adjustments,
                     autoSkipHoliday = autoSkipHoliday,
-                    showHolidayBadges = showHolidayBadges,
                     onDraggingChange = { isDraggingCourse = it },
                     onClickCourse = { detail = pageWeek to it },
                     onClickEmptySlot = { day, unit ->
@@ -679,7 +677,6 @@ private fun WeekGrid(
     overrides: Map<String, DayOverride>,
     adjustments: List<CourseAdjustment>,
     autoSkipHoliday: Boolean,
-    showHolidayBadges: Boolean,
     onDraggingChange: (Boolean) -> Unit,
     onClickCourse: (CourseBlock) -> Unit,
     onClickEmptySlot: (day: Int, unit: Int) -> Unit,
@@ -690,7 +687,7 @@ private fun WeekGrid(
         data.blocks() + customCourses.map { it.toCourseBlock() }
     }
     val monday = termStart?.let { LocalDate.ofEpochDay(it).plusWeeks((week - 1).toLong()) }
-    val resolvedDays = remember(allBlocks, week, monday, termStart, holidays, overrides, adjustments, autoSkipHoliday, showHolidayBadges) {
+    val resolvedDays = remember(allBlocks, week, monday, termStart, holidays, overrides, adjustments, autoSkipHoliday) {
         (0 until 7).map { d ->
             HolidayScheduler.resolveDay(
                 date = monday?.plusDays(d.toLong()),
@@ -701,7 +698,6 @@ private fun WeekGrid(
                 holidays = holidays,
                 overrides = overrides,
                 autoSkipStatutoryHoliday = autoSkipHoliday,
-                showStatutoryBadge = showHolidayBadges,
                 adjustments = adjustments,
             )
         }

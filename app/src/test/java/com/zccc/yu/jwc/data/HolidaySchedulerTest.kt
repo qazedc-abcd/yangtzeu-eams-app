@@ -101,35 +101,40 @@ class HolidaySchedulerTest {
     }
 
     @Test
-    fun hiddenStatutoryBadgesDoNotChangeHolidayOrMakeupScheduling() {
+    fun disablingHolidaySkipRestoresClassesAndStudy() {
         val date = LocalDate.of(2026, 10, 1)
-        val blocks = sampleBlocks()
-        for (off in listOf(true, false)) {
-            for (skip in listOf(true, false)) {
-                val holidays = mapOf(date.toString() to HolidayDay(date.toString(), "国庆节", off))
-                fun resolve(visible: Boolean) = HolidayScheduler.resolveDay(
-                    date, 4, 3, termStart.toEpochDay(), blocks, holidays, emptyMap(), skip,
-                    showStatutoryBadge = visible,
-                )
-                val visible = resolve(true)
-                assertNotNull(visible.badge)
-                assertEquals(visible.copy(badge = null), resolve(false))
-            }
-        }
+        val schedule = HolidayScheduler.resolveDay(
+            date = date,
+            week = 4,
+            dayIndex = 3,
+            termStartEpochDay = termStart.toEpochDay(),
+            allBlocks = sampleBlocks(),
+            holidays = mapOf(date.toString() to HolidayDay(date.toString(), "国庆节", isOffDay = true)),
+            overrides = emptyMap(),
+            autoSkipStatutoryHoliday = false,
+        )
+        assertFalse(schedule.isHolidayOff)
+        assertEquals("大学英语", schedule.blocks.single().activity.courseName)
+        assertEquals(3, schedule.effectiveStudyDay)
+        assertEquals("国庆·休", schedule.badge)
     }
 
     @Test
-    fun hidingStatutoryBadgesKeepsManualOverridesVisible() {
-        val date = LocalDate.of(2026, 10, 1)
-        val key = date.toString()
-        for (type in OverrideType.entries) {
-            val result = HolidayScheduler.resolveDay(
-                date, 4, 3, termStart.toEpochDay(), sampleBlocks(),
-                mapOf(key to HolidayDay(key, "国庆节", true)),
-                mapOf(key to DayOverride(key, type, sourceDayOfWeek = 2)), true,
-                showStatutoryBadge = false,
-            )
-            assertNotNull(result.badge)
-        }
+    fun enablingHolidaySkipKeepsClassesOnStatutoryMakeupDays() {
+        val date = LocalDate.of(2026, 10, 8)
+        val schedule = HolidayScheduler.resolveDay(
+            date = date,
+            week = 5,
+            dayIndex = 3,
+            termStartEpochDay = termStart.toEpochDay(),
+            allBlocks = sampleBlocks(),
+            holidays = mapOf(date.toString() to HolidayDay(date.toString(), "国庆节", isOffDay = false)),
+            overrides = emptyMap(),
+            autoSkipStatutoryHoliday = true,
+        )
+        assertFalse(schedule.isHolidayOff)
+        assertEquals("大学英语", schedule.blocks.single().activity.courseName)
+        assertEquals(3, schedule.effectiveStudyDay)
+        assertEquals("国庆·班", schedule.badge)
     }
 }

@@ -121,7 +121,6 @@ object HolidayScheduler {
         overrides: Map<String, DayOverride>,
         autoSkipStatutoryHoliday: Boolean,
         adjustments: List<CourseAdjustment> = emptyList(),
-        showStatutoryBadge: Boolean = true,
     ): EffectiveDaySchedule {
         val normalBlocks = CourseAdjustmentEngine
             .resolveBlocksForWeek(allBlocks, week, adjustments)
@@ -188,7 +187,7 @@ object HolidayScheduler {
         if (holiday != null) {
             val shortName = holiday.name.replace("节", "").take(2)
             return if (holiday.isOffDay) {
-                val badgeText = if (!showStatutoryBadge) null else if (shortName.isNotBlank()) "${shortName}·休" else "休"
+                val badgeText = if (shortName.isNotBlank()) "${shortName}·休" else "休"
                 if (autoSkipStatutoryHoliday) {
                     if (explicitIncoming.isNotEmpty()) {
                         EffectiveDaySchedule(explicitIncoming, isHolidayOff = false, effectiveStudyDay = null, badge = badgeText, badgeIsOff = true)
@@ -199,7 +198,7 @@ object HolidayScheduler {
                     EffectiveDaySchedule(normalBlocks, isHolidayOff = false, effectiveStudyDay = dayIndex, badge = badgeText, badgeIsOff = true)
                 }
             } else {
-                val badgeText = if (!showStatutoryBadge) null else if (shortName.isNotBlank()) "${shortName}·班" else "调·班"
+                val badgeText = if (shortName.isNotBlank()) "${shortName}·班" else "调·班"
                 EffectiveDaySchedule(normalBlocks, isHolidayOff = false, effectiveStudyDay = dayIndex, badge = badgeText, badgeIsOff = false)
             }
         }

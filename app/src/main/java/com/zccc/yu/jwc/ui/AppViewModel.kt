@@ -147,13 +147,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedBatch = MutableStateFlow<String?>(null)
     val selectedBatch: StateFlow<String?> = _selectedBatch.asStateFlow()
 
-    private val _showHolidayBadges = MutableStateFlow(prefs.showHolidayBadges)
-    val showHolidayBadges = _showHolidayBadges.asStateFlow()
-    fun setShowHolidayBadges(show: Boolean) {
-        prefs.showHolidayBadges = show
-        _showHolidayBadges.value = show
-    }
-
     private val _weekPromptKey = MutableStateFlow<String?>(null)
     val weekPromptKey = _weekPromptKey.asStateFlow()
 

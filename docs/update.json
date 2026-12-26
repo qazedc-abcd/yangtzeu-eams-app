@@ -1,11 +1,11 @@
 {
-  "versionCode": 34,
-  "versionName": "1.0.0",
-  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v1.0.0-release.apk",
-  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v1.0.0/yangtzeu-eams-v1.0.0-release.apk",
-  "sha256": "e0c22b3768751c6f1ff7d9c9e0bd67c8df22a74edc7b33fd8cb82c59cdac297a",
-  "sizeBytes": 2109707,
-  "releaseNotes": "优化整体ui表现",
+  "versionCode": 35,
+  "versionName": "1.0.1",
+  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v1.0.1-release.apk",
+  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v1.0.1/yangtzeu-eams-v1.0.1-release.apk",
+  "sha256": "d047d0b73231667f9e5f975f1c6e95d391c8ca0488268ca95487f7a4d6c071b8",
+  "sizeBytes": 2109713,
+  "releaseNotes": "修正法定放假日课程显示设置，默认显示课程和自习。",
   "forceUpdate": false,
   "minSupportedVersionCode": 0,
   "notice": {
