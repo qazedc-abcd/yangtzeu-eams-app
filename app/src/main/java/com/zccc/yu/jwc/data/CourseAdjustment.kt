@@ -279,10 +279,11 @@ object CourseAdjustmentEngine {
         startTime: String,
         endTime: String,
         config: ScheduleConfig,
+        day: Int,
     ): Pair<Int, Int> {
         val sm = ScheduleConfig.parseMinutes(startTime) ?: return 0 to 0
         val em = ScheduleConfig.parseMinutes(endTime) ?: return 0 to 0
-        val parsed = config.periods.mapNotNull { p ->
+        val parsed = config.periodsFor(day).mapNotNull { p ->
             val ps = ScheduleConfig.parseMinutes(p.start) ?: return@mapNotNull null
             val pe = ScheduleConfig.parseMinutes(p.end) ?: return@mapNotNull null
             Triple(p, ps, pe)

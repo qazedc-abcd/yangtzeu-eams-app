@@ -198,7 +198,7 @@ private fun QuickPrefsStep(
         )
         Text("作息与自习设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
-            "已内置长江大学 5 大节默认上课时间（08:00 起），进入后可随时在课表设置里自定义每节课时间与第一周日期。",
+            "每天默认显示 6 大节，打开应用或回到前台会自动更新作息。可在课表设置中按星期修改时间，也可设置第一周日期。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

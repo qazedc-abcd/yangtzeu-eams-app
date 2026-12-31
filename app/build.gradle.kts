@@ -11,7 +11,15 @@ val keystoreProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// Ship the same offline fallback that is published with the update site.
+val scheduleResources = tasks.register<Sync>("scheduleResources") {
+    from(rootProject.file("docs/schedule.json"))
+    into(layout.buildDirectory.dir("generated/scheduleResources"))
+}
+
 android {
+    sourceSets.getByName("main").resources.srcDir(layout.buildDirectory.dir("generated/scheduleResources"))
+
     namespace = "com.zccc.yu.jwc"
     compileSdk = 36
 
@@ -19,8 +27,8 @@ android {
         applicationId = "com.zccc.yu.jwc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35
-        versionName = "1.0.1"
+        versionCode = 36
+        versionName = "1.0.2"
     }
 
     signingConfigs {
@@ -59,6 +67,8 @@ kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
+tasks.named("preBuild") { dependsOn(scheduleResources) }
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.08.00")
     implementation(composeBom)
@@ -74,8 +84,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.code.gson:gson:2.11.0")
     implementation("org.jsoup:jsoup:1.21.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
 }

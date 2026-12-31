@@ -430,9 +430,13 @@ object LiveClassNotifier {
         val autoSkip = app.prefs.autoSkipHoliday
         val adjustments = app.prefs.courseAdjustments(sid ?: "default")
         val customCourses = app.prefs.customCourses(sid ?: "default")
+        val semester = sid?.let { id ->
+            app.cache.get("semesters")?.let { EamsParser.parseSemesters(it).semesters.firstOrNull { s -> s.id == id } }
+        }
+        val config = app.prefs.scheduleConfig.copy(week = app.schedules.document.value.weekFor(semester))
         val snap = computeSnapshot(
             data = data,
-            config = app.prefs.scheduleConfig,
+            config = config,
             currentWeek = week,
             exams = exams,
             hideDuringClass = app.prefs.hideDuringClass,
@@ -447,7 +451,7 @@ object LiveClassNotifier {
             cancel(context)
             val delayMs = computeNextTriggerDelayMs(
                 data = data,
-                config = app.prefs.scheduleConfig,
+                config = config,
                 currentWeek = week,
                 exams = exams,
                 termStartEpochDay = start,

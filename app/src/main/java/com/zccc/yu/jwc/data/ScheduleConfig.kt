@@ -3,9 +3,9 @@ package com.zccc.yu.jwc.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One big section (大节; YangtzeU EAMS indexes courses directly by big period 0..4). */
+/** One big section (大节; EAMS uses zero-based slots). */
 data class PeriodTime(
-    val index: Int, // 1..5
+    val index: Int, // one-based
     val start: String,
     val end: String,
 )
@@ -38,14 +38,25 @@ data class StudySessionConfig(
 }
 
 data class ScheduleConfig(
-    val periods: List<PeriodTime> = DEFAULT_PERIODS,
+    val week: List<List<PeriodTime>> = ScheduleDocument.bundled.week,
+    val overrides: Map<Int, Map<Int, PeriodTime>> = emptyMap(),
     val morningStudy: StudySessionConfig = DEFAULT_MORNING_STUDY,
     val eveningStudy: StudySessionConfig = DEFAULT_EVENING_STUDY,
 ) {
-    /** Returns the (start, end) clock labels for a 0-based big period index (0..4). */
-    fun unitTimeLabel(unitIndex: Int): Pair<String, String>? {
-        val period = periods.getOrNull(unitIndex) ?: return null
-        return period.start to period.end
+    private val effectiveWeek = week.mapIndexed { day, periods ->
+        val edits = overrides[day]
+        if (edits.isNullOrEmpty()) periods else periods.map { edits[it.index] ?: it }
+    }
+
+    fun periodsFor(day: Int): List<PeriodTime> = effectiveWeek.getOrNull(day).orEmpty()
+
+    fun isOverridden(day: Int, index: Int) = overrides[day]?.containsKey(index) == true
+
+    fun withPeriod(day: Int, period: PeriodTime): ScheduleConfig {
+        val original = week[day][period.index - 1]
+        val edits = overrides[day].orEmpty()
+        val updated = if (period == original) edits - period.index else edits + (period.index to period)
+        return copy(overrides = if (updated.isEmpty()) overrides - day else overrides + (day to updated))
     }
 
     /** Resolves effective (start, end) "HH:mm" strings for [b], preferring custom time over period time. */
@@ -55,15 +66,21 @@ data class ScheduleConfig(
             val e = normalizeTime(b.customEndTime!!)
             if (s != null && e != null) return s to e
         }
+        val periods = periodsFor(b.day)
         val sp = periods.getOrNull(b.startUnit)?.start ?: return null
         val ep = periods.getOrNull(b.endUnit)?.end ?: return null
         return sp to ep
     }
 
-    /**
-     * Checks whether an evening study block conflicts with any scheduled course on the same day.
-     * In YangtzeU, evening study (19:00-21:00) overlaps with Period 5 (unit index 4, 19:00-20:35).
-     */
+    fun overlaps(first: CourseBlock, second: CourseBlock): Boolean {
+        if (first.day != second.day) return false
+        val a = resolveBlockClock(first)
+        val b = resolveBlockClock(second)
+        return if (a != null && b != null) a.first < b.second && b.first < a.second
+        else first.startUnit <= second.endUnit && second.startUnit <= first.endUnit
+    }
+
+    /** Study runs only when its actual clock range is free. */
     fun eveningConflictsWith(dayBlocks: List<CourseBlock>): Boolean {
         val eStart = parseMinutes(eveningStudy.start)
         val eEnd = parseMinutes(eveningStudy.end)
@@ -83,40 +100,27 @@ data class ScheduleConfig(
     }
 
     /** Target big-period range (inclusive) where the evening study block should be placed. */
-    fun eveningUnitRange(periodCount: Int): Pair<Int, Int> {
-        val maxIdx = (periodCount - 1).coerceAtLeast(0)
-        val eStart = parseMinutes(eveningStudy.start)
-        val eEnd = parseMinutes(eveningStudy.end)
-        if (eStart != null && eEnd != null) {
-            val matched = periods.filter {
-                val ps = parseMinutes(it.start) ?: return@filter false
-                val pe = parseMinutes(it.end) ?: return@filter false
-                ps < eEnd && eStart < pe
-            }
-            if (matched.isNotEmpty()) {
-                val startUnit = (matched.first().index - 1).coerceIn(0, maxIdx)
-                val endUnit = (matched.last().index - 1).coerceIn(startUnit, maxIdx)
-                return startUnit to endUnit
-            }
-        }
-        val idx = 4.coerceAtMost(maxIdx)
-        return idx to idx
-    }
+    fun eveningUnitRange(day: Int): Pair<Int, Int> =
+        CourseAdjustmentEngine.inferUnitRangeFromClock(eveningStudy.start, eveningStudy.end, this, day)
 
+    // Only personal settings are persisted here. School times use their own versioned cache.
     fun toJson(): String {
         val root = JSONObject()
         val arr = JSONArray()
-        periods.forEach { p ->
-            arr.put(JSONObject().put("index", p.index).put("start", p.start).put("end", p.end))
+        overrides.forEach { (day, edits) ->
+            edits.values.forEach { p ->
+                arr.put(JSONObject().put("day", day).put("index", p.index).put("start", p.start).put("end", p.end))
+            }
         }
-        root.put("periods", arr)
+        root.put("overrides", arr)
         root.put("morning", studyToJson(morningStudy))
         root.put("evening", studyToJson(eveningStudy))
         return root.toString()
     }
 
     companion object {
-        val DEFAULT_PERIODS = listOf(
+        // Frozen v1.0.1 defaults, used only to distinguish old personal edits from saved defaults.
+        private val legacyPeriods = listOf(
             PeriodTime(1, "08:00", "09:35"),
             PeriodTime(2, "10:05", "11:40"),
             PeriodTime(3, "14:00", "15:35"),
@@ -146,20 +150,23 @@ data class ScheduleConfig(
             if (raw.isNullOrBlank()) return ScheduleConfig()
             return runCatching {
                 val root = JSONObject(raw)
-                val periods = mutableListOf<PeriodTime>()
-                val arr = root.optJSONArray("periods")
-                if (arr != null && arr.length() == 5) {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.getJSONObject(i)
-                        periods += PeriodTime(
-                            index = o.optInt("index", i + 1),
-                            start = o.optString("start", DEFAULT_PERIODS[i].start),
-                            end = o.optString("end", DEFAULT_PERIODS[i].end),
-                        )
-                    }
+                val legacy = !root.has("overrides")
+                val arr = root.optJSONArray(if (legacy) "periods" else "overrides") ?: JSONArray()
+                val edits = mutableMapOf<Int, MutableMap<Int, PeriodTime>>()
+                for (i in 0 until arr.length()) {
+                    val entry = arr.getJSONObject(i)
+                    val index = entry.optInt("index", i + 1)
+                    val start = normalizeTime(entry.optString("start")) ?: continue
+                    val end = normalizeTime(entry.optString("end")) ?: continue
+                    if (start >= end || index !in 1..16) continue
+                    val period = PeriodTime(index, start, end)
+                    if (legacy && legacyPeriods.getOrNull(index - 1) == period) continue
+                    val day = entry.optInt("day", -1)
+                    val days = if (legacy) 0..6 else day..day
+                    for (d in days) if (d in 0..6) edits.getOrPut(d) { mutableMapOf() }[index] = period
                 }
                 ScheduleConfig(
-                    periods = if (periods.size == 5) periods else DEFAULT_PERIODS,
+                    overrides = edits,
                     morningStudy = studyFromJson(root.optJSONObject("morning"), DEFAULT_MORNING_STUDY),
                     eveningStudy = studyFromJson(root.optJSONObject("evening"), DEFAULT_EVENING_STUDY),
                 )
@@ -218,7 +225,7 @@ data class ScheduleConfig(
 
         fun normalizeTime(hhmm: String): String? {
             val mins = parseMinutes(hhmm) ?: return null
-            return "%02d:%02d".format(mins / 60, mins % 60)
+            return "%02d:%02d".format(java.util.Locale.ROOT, mins / 60, mins % 60)
         }
     }
 }

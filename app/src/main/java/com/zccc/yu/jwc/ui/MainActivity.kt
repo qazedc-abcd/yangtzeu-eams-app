@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zccc.yu.jwc.App
 import com.zccc.yu.jwc.ui.theme.YuTheme
 import com.zccc.yu.jwc.update.UpdateInfo
@@ -56,11 +56,17 @@ import com.zccc.yu.jwc.update.UpdateLogic
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private val vm by viewModels<AppViewModel>()
+
+    override fun onStart() {
+        super.onStart()
+        vm.refreshSchoolSchedule()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val vm: AppViewModel = viewModel()
             val palette by vm.palette.collectAsState()
             YuTheme(palette = palette) {
                 MainRoot(vm)

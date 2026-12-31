@@ -360,12 +360,12 @@ class CourseAdjustmentTest {
     @Test
     fun customCourseHelpersClockInferenceEveningConflictAndMaxWeekWork() {
         val config = ScheduleConfig()
-        assertEquals(2 to 2, CourseAdjustmentEngine.inferUnitRangeFromClock("13:30", "15:10", config))
-        assertEquals(2 to 2, CourseAdjustmentEngine.inferUnitRangeFromClock("12:30", "13:40", config))
-        assertEquals(0 to 1, CourseAdjustmentEngine.inferUnitRangeFromClock("09:00", "11:00", config))
-        assertEquals(0 to 0, CourseAdjustmentEngine.inferUnitRangeFromClock("07:00", "07:45", config))
-        assertEquals(4 to 4, CourseAdjustmentEngine.inferUnitRangeFromClock("18:30", "20:00", config))
-        assertEquals(4 to 4, CourseAdjustmentEngine.inferUnitRangeFromClock("21:00", "22:00", config))
+        assertEquals(2 to 2, CourseAdjustmentEngine.inferUnitRangeFromClock("13:30", "15:10", config, day = 0))
+        assertEquals(2 to 2, CourseAdjustmentEngine.inferUnitRangeFromClock("12:30", "13:40", config, day = 0))
+        assertEquals(0 to 1, CourseAdjustmentEngine.inferUnitRangeFromClock("09:00", "11:00", config, day = 0))
+        assertEquals(0 to 0, CourseAdjustmentEngine.inferUnitRangeFromClock("07:00", "07:45", config, day = 0))
+        assertEquals(4 to 4, CourseAdjustmentEngine.inferUnitRangeFromClock("18:30", "20:00", config, day = 0))
+        assertEquals(5 to 5, CourseAdjustmentEngine.inferUnitRangeFromClock("21:00", "22:00", config, day = 0))
 
         val lunchCourse = CustomCourse(
             id = "c_lunch",

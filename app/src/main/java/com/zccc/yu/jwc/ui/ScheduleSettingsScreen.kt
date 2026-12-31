@@ -58,8 +58,10 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +105,7 @@ fun ScheduleSettingsScreen(
     val updateState by vm.updateState.collectAsState()
 
     var showDatePicker by remember { mutableStateOf(false) }
+    var periodDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value - 1) }
     var editingPeriod by remember { mutableStateOf<PeriodTime?>(null) }
     var editingMorning by remember { mutableStateOf(false) }
     var editingEvening by remember { mutableStateOf(false) }
@@ -139,9 +142,6 @@ fun ScheduleSettingsScreen(
                     if (onClose != null) {
                         IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
                     }
-                },
-                actions = {
-                    TextButton(onClick = { vm.resetScheduleConfig() }) { Text("恢复默认作息") }
                 },
             )
         },
@@ -285,26 +285,53 @@ fun ScheduleSettingsScreen(
                 }
             }
 
-            // 4. 5 大节作息时间自定义
+            // 4. 按星期设置作息
             item {
-                SectionCard("作息时间段（长大默认 5 大节）") {
-                    config.periods.forEachIndexed { idx, p ->
+                SectionCard("作息时间") {
+                    val periods = config.periodsFor(periodDay)
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(
+                            "打开应用或回到前台时自动更新云端作息，离线时使用上次缓存。手动修改仅对所选星期生效。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SHORT_DAYS.forEachIndexed { day, label ->
+                                FilterChip(
+                                    selected = periodDay == day,
+                                    onClick = { periodDay = day },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
+                    periods.forEachIndexed { idx, p ->
+                        val overridden = config.isOverridden(periodDay, p.index)
                         if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                         ListItem(
                             modifier = Modifier.clickable { editingPeriod = p },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             headlineContent = { Text("第 ${p.index} 大节") },
-                            supportingContent = { Text("${p.start} - ${p.end}") },
+                            supportingContent = {
+                                Text("${p.start} - ${p.end}" + if (overridden) " · 本地修改" else "")
+                            },
                             trailingContent = { Text("编辑", color = MaterialTheme.colorScheme.primary) },
                         )
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         OutlinedButton(
+                            onClick = { vm.resetDayPeriods(periodDay) },
+                            enabled = periods.any { config.isOverridden(periodDay, it.index) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("恢复${SHORT_DAYS[periodDay]}云端作息")
+                        }
+                        TextButton(
                             onClick = { vm.resetScheduleConfig() },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("一键恢复长江大学默认作息与自习时间")
+                            Text("重置全部作息与自习设置")
                         }
                     }
                 }
@@ -459,14 +486,18 @@ fun ScheduleSettingsScreen(
     }
 
     editingPeriod?.let { p ->
+        val periods = config.periodsFor(periodDay)
+        val currentIndex = periods.indexOfFirst { it.index == p.index }
         TimeRangeDialog(
-            title = "编辑第 ${p.index} 大节时间",
+            title = "${SHORT_DAYS[periodDay]}第 ${p.index} 大节",
             initialStart = p.start,
             initialEnd = p.end,
+            previousEnd = periods.getOrNull(currentIndex - 1)?.end,
+            nextStart = periods.getOrNull(currentIndex + 1)?.start,
+            periodAvailable = currentIndex >= 0,
             onDismiss = { editingPeriod = null },
-            onSave = { s, e, _ ->
-                val updated = config.periods.map { if (it.index == p.index) it.copy(start = s, end = e) else it }
-                vm.updateScheduleConfig(config.copy(periods = updated))
+            onSave = { s, e ->
+                vm.setPeriod(periodDay, p.copy(start = s, end = e))
                 editingPeriod = null
             },
         )
@@ -788,14 +819,14 @@ private fun TimeRangeDialog(
     title: String,
     initialStart: String,
     initialEnd: String,
-    initialLocation: String = "",
-    showLocation: Boolean = false,
+    previousEnd: String?,
+    nextStart: String?,
+    periodAvailable: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit,
+    onSave: (String, String) -> Unit,
 ) {
     var start by remember { mutableStateOf(initialStart) }
     var end by remember { mutableStateOf(initialEnd) }
-    var location by remember { mutableStateOf(initialLocation) }
     var err by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -817,14 +848,6 @@ private fun TimeRangeDialog(
                     label = { Text("结束时间") },
                     singleLine = true,
                 )
-                if (showLocation) {
-                    OutlinedTextField(
-                        value = location,
-                        onValueChange = { location = it },
-                        label = { Text("自习地点（选填，如 东12教301）") },
-                        singleLine = true,
-                    )
-                }
                 if (err != null) {
                     Spacer(Modifier.height(2.dp))
                     Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -835,12 +858,18 @@ private fun TimeRangeDialog(
             TextButton(onClick = {
                 val ns = ScheduleConfig.normalizeTime(start)
                 val ne = ScheduleConfig.normalizeTime(end)
-                val ms = ns?.let(ScheduleConfig::parseMinutes)
-                val me = ne?.let(ScheduleConfig::parseMinutes)
+                val ms = ScheduleConfig.parseMinutes(start)
+                val me = ScheduleConfig.parseMinutes(end)
+                val earliest = previousEnd?.let(ScheduleConfig::parseMinutes)
+                val latest = nextStart?.let(ScheduleConfig::parseMinutes)
                 when {
-                    ns == null || ne == null -> err = "格式不正确，请使用 HH:mm（如 08:00）"
-                    ms!! >= me!! -> err = "结束时间必须晚于开始时间"
-                    else -> onSave(ns, ne, location.trim())
+                    !periodAvailable -> err = "当前作息已更新，请关闭后重新选择节次"
+                    ns == null || ne == null || ms == null || me == null ->
+                        err = "格式不正确，请使用 HH:mm（如 08:00）"
+                    ms >= me -> err = "结束时间必须晚于开始时间"
+                    earliest != null && ms < earliest -> err = "开始时间不能早于上一大节结束时间 $previousEnd"
+                    latest != null && me > latest -> err = "结束时间不能晚于下一大节开始时间 $nextStart"
+                    else -> onSave(ns, ne)
                 }
             }) { Text("保存") }
         },

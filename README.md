@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Target%20SDK-36%20(Android%2016)-4285F4" alt="Target SDK 36" />
   <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
-  <img src="https://img.shields.io/badge/Version-1.0.1-orange" alt="Version 1.0.1" />
+  <img src="https://img.shields.io/badge/Version-1.0.2-orange" alt="Version 1.0.2" />
   <img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" />
 </p>
 
@@ -20,10 +20,10 @@
 **长大教务（YangtzeU EAMS）** 采用 **Kotlin + Jetpack Compose** 原生开发，结合 **Material 3（三套配色，适配系统深色模式）** 与简洁圆角卡片设计，针对长江大学校园网 / 深信服 aTrust 与老版树维教务系统做了深度适配。
 
 - **应用包名**：`com.zccc.yu.jwc`
-- **当前版本**：`1.0.1`（`versionCode = 35`）
+- **当前版本**：`1.0.2`（`versionCode = 36`）
 - **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
 - **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
-- **安装包下载**：[GitHub Releases (v1.0.1)](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v1.0.1) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
+- **安装包下载**：[GitHub Releases (v1.0.2)](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v1.0.2) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
 - **项目介绍页**：[https://yujwc.zichenccc.cn/](https://yujwc.zichenccc.cn/)（[GitHub Pages](https://qazedc-abcd.github.io/yangtzeu-eams-app/)）
 
 ---
@@ -42,7 +42,7 @@
 ### 3. 紧凑周课表、自由调课与自建日程
 - **切换配色**。从「我的 → 设置 → 学期与显示」选择雾灰（默认）、晴空或杏桃。也可以从课表的「更多 → 课表与作息设置」进入。
 - **查看课表**。点左上角周次可切换学期、跳转或校准教学周。网格按可用高度调整，空间不足时可纵向滚动。当天有课时，顶部提示正在上课或下一节课的时间和地点，点击可看详情，也可从「更多」关闭提示。
-- **紧凑顶栏与 5 大节作息**：贴合状态栏的紧凑顶栏设计，最大化课表网格纵向显示空间；内置长江大学默认 5 大节作息（`08:00 - 20:35`：第 1 大节 `08:00 - 09:35`、第 2 大节 `10:05 - 11:40`、第 3 大节 `14:00 - 15:35`、第 4 大节 `16:05 - 17:40`、第 5 大节 `19:00 - 20:35`）并支持全部自定义修改。
+- **每日独立作息**。周一到周日均有六大节，默认第五大节 19:00–20:35，第六大节 21:00–22:35。2026–2027 学年第 2 学期周四改为 18:20–19:50、20:00–21:30。课表、下节课、调课和提醒按实际授课日取时间，考试和自定时刻仍按原时间。可在作息设置中按星期修改或恢复。
 - **第一周设置**。首次使用或导入尚未设置日期的新学期后，选择第一周内任意一天即可。选择「稍后设置」后，可从课表左上角的周次菜单或「我的 → 设置 → 学期与显示」补设。
 - **精准教学周管理**：通过日历选择器指定本学期第一周（自动对齐至周一），精确显示每日公历日期与当前教学周；支持左右滑屏切周、一键回本周、课程列表与详情弹窗，总周数随课程与调课范围动态扩展至最高 30 周。
 - **全自由度调课与周次编辑**：支持长按课程卡片拖拽调课或点击编辑，可选「**仅换该周这一节**」「**从该周起后续原定周**」或「**自定义周次范围**」（支持自由增减任意教学周，例如将 12–18 周延长至 12–19 周、单双周切换或按自定义周次批量停课），同时支持跨周调课、修改教室/名称/教师备注、目标时段冲突检测与两课一键互换，并可随时恢复原课。
@@ -82,6 +82,13 @@
 - **学籍与培养计划**：展示学籍详情与计划完成概览。
 - **内置完整网页版教务（掉线无缝重登）**：共享同一套登录态，可直接办理选课、培养方案、站内消息等其他网页端功能；通过请求头代理剥离 Android WebView 默认附带的 `X-Requested-With` 头解决白屏与菜单缺失问题，并自动拦截登录态失效跳转引导重登，登录完成后自动回到网页版教务。
 
+### 云端作息维护
+
+- [docs/schedule.json](docs/schedule.json) 同时用于云端分发和构建时的离线默认值。应用每次启动或从后台回到前台都会独立请求一次作息，无需登录，不触发教务同步。断网、超时、无效数据或旧版本均保留已有作息。
+- `week` 里的七个英文星期名各有一份完整数组，顺序从第一大节开始。时间格式为 `HH:mm-HH:mm`，每一天包含 6 至 16 节，按时间先后排列且不能重叠。
+- 仅某学期调整时，在 `semesters` 里按教务学年和学期编号填写，例如 `2026-2027-2`。只写变化的星期，写全当天所有节次。未列出的星期沿用 `week`。切换学期会立即重算，未匹配学期时沿用常规作息。个人修改只覆盖选定星期和节次，跨学期保留。
+- 发布时保留 `schema` 为 1，每次修改都增大整数 `revision`，回滚也用更大的版本号。将相同的 `schedule.json` 放到 [主站](https://upd.yujwc.zichenccc.cn/schedule.json) 和 [备用站](https://yujwc.zichenccc.cn/schedule.json) 的根目录，与 `update.json` 同级。建议为此文件配置 `Cache-Control: no-cache`，避免 CDN 长期缓存。已安装支持此功能的客户端无需重新发版。
+
 ### 8. 云端检查更新与远程公告
 - **主备双节点检查更新**：支持主备双节点云端检查更新（主节点不可用时自动回退至 GitHub Pages 备用清单），同时支持云端公告展示与已读状态记录。
 - **SHA-256 校验与应用内安装**：应用内下载新版 APK 时展示下载进度，下载完成后强制校验 `SHA-256` 摘要，校验通过后通过 `FileProvider` 一键调起系统安装器。
@@ -117,6 +124,7 @@ yangtzeu-eams-app/
 ├── docs/
 │   ├── index.html                             # 项目开源介绍页（含实机展示，可用于 GitHub Pages）
 │   ├── download.html                          # 下载中转页（自动跳转至中国移动云盘分享页）
+│   ├── schedule.json                          # 每日作息和学期例外，构建时一并内置
 │   ├── update.json                            # 云端版本更新与公告清单（GitHub Pages 备用源）
 │   └── images/                                # 实机展示截图资源
 ├── build.gradle.kts

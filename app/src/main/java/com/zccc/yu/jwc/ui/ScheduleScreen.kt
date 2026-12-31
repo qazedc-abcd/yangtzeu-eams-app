@@ -188,7 +188,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
     val adjustedMax = remember(adjustments, customCourses) {
         CourseAdjustmentEngine.maxAdjustedWeek(adjustments, customCourses)
     }
-    val effectiveData = data ?: if (customCourses.isNotEmpty()) CourseTableData(5, emptyList(), null) else null
+    val effectiveData = data ?: if (customCourses.isNotEmpty()) CourseTableData(config.week.maxOf { it.size }, emptyList(), null) else null
     val maxWeek = maxOf(effectiveData?.maxWeek ?: 20, adjustedMax, 1).coerceIn(1, 30)
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -371,7 +371,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             }
 
             // Even without synced courses, allow previewing the grid + morning/evening study sessions.
-            val gridData = effectiveData ?: CourseTableData(unitCount = 5, activities = emptyList(), lessons = null)
+            val gridData = effectiveData ?: CourseTableData(unitCount = config.week.maxOf { it.size }, activities = emptyList(), lessons = null)
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.fillMaxSize(),
@@ -497,7 +497,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             data?.activities?.flatMap { it.slots }?.maxOfOrNull { it.second } ?: 4,
             customCourses.maxOfOrNull { it.endUnit } ?: 4,
         )
-        val periodCount = (maxUsedUnit + 1).coerceAtLeast(5)
+        val periodCount = maxOf(maxUsedUnit + 1, config.week.maxOf { it.size })
         CustomCourseDialog(
             editor = editor,
             maxWeek = maxWeek,
@@ -521,7 +521,7 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
             data?.activities?.flatMap { it.slots }?.maxOfOrNull { it.second } ?: 4,
             customCourses.maxOfOrNull { it.endUnit } ?: 4,
         )
-        val periodCount = (maxUsedUnit + 1).coerceAtLeast(5)
+        val periodCount = maxOf(maxUsedUnit + 1, config.week.maxOf { it.size })
         CourseAdjustDialog(
             req = req,
             maxWeek = maxWeek,
@@ -612,7 +612,6 @@ fun ScheduleScreen(vm: AppViewModel, onOpenSettings: () -> Unit) {
 private fun computeBlockBoundsDp(
     b: CourseBlock,
     config: ScheduleConfig,
-    periodCount: Int,
     cellH: Dp,
 ): Pair<Dp, Dp> {
     val fallbackTop = cellH * b.startUnit
@@ -622,12 +621,13 @@ private fun computeBlockBoundsDp(
     val em = b.customEndTime?.let { ScheduleConfig.parseMinutes(it) } ?: return fallbackTop to fallbackH
     if (em <= sm) return fallbackTop to fallbackH
 
-    val periodRanges = (0 until periodCount).map { u ->
-        val p = config.periods.getOrNull(u)
-        val ps = p?.let { ScheduleConfig.parseMinutes(it.start) } ?: (480 + u * 120)
-        val pe = p?.let { ScheduleConfig.parseMinutes(it.end) } ?: (575 + u * 120)
-        ps to pe.coerceAtLeast(ps + 1)
+    val periodRanges = config.periodsFor(b.day).map { p ->
+        val ps = ScheduleConfig.parseMinutes(p.start) ?: return fallbackTop to fallbackH
+        val pe = ScheduleConfig.parseMinutes(p.end) ?: return fallbackTop to fallbackH
+        ps to pe
     }
+    val periodCount = periodRanges.size
+    if (periodCount == 0) return fallbackTop to fallbackH
 
     fun pos(m: Int): Float {
         val firstStart = periodRanges.first().first
@@ -714,11 +714,16 @@ private fun WeekGrid(
         customCourses.maxOfOrNull { it.endUnit } ?: 4,
         resolvedDays.flatMap { it.blocks }.maxOfOrNull { it.endUnit } ?: 4,
     )
-    val periodCount = (maxUsedUnit + 1).coerceAtLeast(5)
+    val periodCount = maxOf(maxUsedUnit + 1, config.week.maxOf { it.size })
     val colors = remember(allBlocks) {
         allBlocks.map { it.activity.courseName }.distinct().withIndex().associate { it.value to it.index }
     }
-    val eveningRange = remember(config, periodCount) { config.eveningUnitRange(periodCount) }
+    // A shared time label is only accurate if all visible days agree.
+    val sharedPeriods = remember(config, days, periodCount) {
+        List(periodCount) { u ->
+            (0 until days).map { config.periodsFor(it).getOrNull(u) }.distinct().singleOrNull()
+        }
+    }
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
@@ -844,10 +849,10 @@ private fun WeekGrid(
 
                 // Main timetable grid
                 Row(Modifier.fillMaxWidth()) {
-                    // Left time axis (big periods 1..5+)
+                    // Left time axis
                     Column(Modifier.width(UNIT_COL_W)) {
                         for (u in 0 until periodCount) {
-                            val label = config.unitTimeLabel(u)
+                            val label = sharedPeriods[u]
                             Column(
                                 Modifier.height(cellHeight).fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -855,7 +860,7 @@ private fun WeekGrid(
                             ) {
                                 Text("${u + 1}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 if (label != null) {
-                                    Text(label.first + "\n" + label.second, fontSize = 10.sp, lineHeight = 14.sp,
+                                    Text(label.start + "\n" + label.end, fontSize = 10.sp, lineHeight = 14.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                                 }
                             }
@@ -870,7 +875,7 @@ private fun WeekGrid(
 
                         // Clickable empty slots at lowest layer
                         for (d in 0 until days) {
-                            for (u in 0 until periodCount) {
+                            for ((u, period) in config.periodsFor(d).withIndex()) {
                                 Box(
                                     Modifier
                                         .offset(x = colW * d, y = cellHeight * u)
@@ -879,8 +884,14 @@ private fun WeekGrid(
                                         .padding(1.5.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                        .clickable(enabled = dragState == null) { onClickEmptySlot(d, u) }
-                                )
+                                        .clickable(enabled = dragState == null) { onClickEmptySlot(d, u) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (sharedPeriods[u] == null) {
+                                        Text("${period.start}\n${period.end}", fontSize = 10.sp, lineHeight = 14.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                                    }
+                                }
                             }
                         }
 
@@ -894,7 +905,7 @@ private fun WeekGrid(
                                 studyDay in config.eveningStudy.days &&
                                 !config.eveningConflictsWith(dayBlocks)
                             if (showEveningHere) {
-                                val (eStart, eEnd) = eveningRange
+                                val (eStart, eEnd) = config.eveningUnitRange(d)
                                 val loc = config.eveningStudy.resolveLocation(studyDay!!, dayBlocks)
                                 StudyCell(
                                     title = "晚自习",
@@ -948,7 +959,7 @@ private fun WeekGrid(
                         // Official, custom & adjusted courses (long-press any card to drag & reschedule)
                         for (d in 0 until days) {
                             val dayBlocks = resolvedDays[d].blocks
-                            val bounds = dayBlocks.map { computeBlockBoundsDp(it, config, periodCount, cellHeight) }
+                            val bounds = dayBlocks.map { computeBlockBoundsDp(it, config, cellHeight) }
                             for (idx in dayBlocks.indices) {
                                 val b = dayBlocks[idx]
                                 val (yTop, cardH) = bounds[idx]
@@ -967,6 +978,8 @@ private fun WeekGrid(
 
                                 CourseCell(
                                     block = b,
+                                    clock = if (b.hasCustomTime || (b.startUnit..b.endUnit).any { sharedPeriods.getOrNull(it) == null })
+                                        config.resolveBlockClock(b) else null,
                                     bg = bg,
                                     fg = fg,
                                     modifier = Modifier
@@ -975,7 +988,7 @@ private fun WeekGrid(
                                         .height(cardH)
                                         .padding(1.5.dp)
                                         .alpha(if (isBeingDragged) 0.22f else 1f)
-                                        .pointerInput(b, week, days, periodCount, colWPx, cellHPx, span, baseXPx, baseYPx, blockWPx, cardH) {
+                                        .pointerInput(b, week, days, config, periodCount, colWPx, cellHPx, span, baseXPx, baseYPx, blockWPx, cardH) {
                                             detectDragGesturesAfterLongPress(
                                                 onDragStart = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1003,7 +1016,7 @@ private fun WeekGrid(
                                                     val centerX = s.startX + s.blockWPx * 0.5f + newDx
                                                     val firstUnitCenterY = s.startY + cellHPx * 0.5f + newDy
                                                     val newDay = floor(centerX / colWPx).toInt().coerceIn(0, days - 1)
-                                                    val maxStart = (periodCount - s.span).coerceAtLeast(0)
+                                                    val maxStart = (config.periodsFor(newDay).size - s.span).coerceAtLeast(0)
                                                     val newStart = floor(firstUnitCenterY / cellHPx).toInt().coerceIn(0, maxStart)
                                                     dragState = s.copy(
                                                         totalDx = newDx,
@@ -1099,7 +1112,10 @@ private fun StudyCell(title: String, sub: String, modifier: Modifier, onClick: (
 }
 
 @Composable
-private fun CourseCell(block: CourseBlock, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit) {
+private fun CourseCell(
+    block: CourseBlock, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit,
+    clock: Pair<String, String>? = null,
+) {
     Surface(modifier = modifier, shape = RoundedCornerShape(10.dp), color = bg, onClick = onClick) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val badge = when {
@@ -1114,9 +1130,10 @@ private fun CourseCell(block: CourseBlock, bg: Color, fg: Color, modifier: Modif
             val room = if (wide) block.activity.room else block.activity.room.replace("校区", "")
             val teacher = block.activity.teachers
             val showTeacher = teacher.isNotBlank() && wide && space >= 106.dp
-            val showClock = block.hasCustomTime && space >= 64.dp
+            val showClock = clock != null && space >= 48.dp
+            val splitClock = maxWidth / scale < 60.dp
             val roomLines = if (space >= 87.dp) 2 else 1
-            val reserved = (if (badge != null) 14 else 0) + (if (showClock) 13 else 0) +
+            val reserved = (if (badge != null) 14 else 0) + (if (!showClock) 0 else if (splitClock) 24 else 13) +
                 (if (room.isNotBlank()) roomLines * 13 + 2 else 0) + (if (showTeacher) 15 else 0)
             val lines = ((space.value - reserved - 4) / 15).toInt().coerceIn(1, 4)
             Column(
@@ -1125,8 +1142,9 @@ private fun CourseCell(block: CourseBlock, bg: Color, fg: Color, modifier: Modif
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (showClock) {
-                    Text("${block.customStartTime}–${block.customEndTime}", color = fg, fontSize = 9.sp,
-                        lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val separator = if (splitClock) "\n" else "–"
+                    Text(clock.first + separator + clock.second, color = fg, fontSize = 9.sp,
+                        textAlign = TextAlign.Center, lineHeight = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Text(block.activity.courseName, color = fg, fontSize = if (wide) 13.sp else 11.sp,
                     style = MaterialTheme.typography.labelMedium.copy(lineBreak = LineBreak.Heading, letterSpacing = 0.sp),
@@ -1191,9 +1209,7 @@ private fun CourseDetailDialog(
     val timeText = if (b.hasCustomTime) {
         "$dayStr 自定义时间 ${b.customStartTime}-${b.customEndTime}"
     } else {
-        val startStr = config.periods.getOrNull(b.startUnit)?.start
-        val endStr = config.periods.getOrNull(b.endUnit)?.end
-        val clock = if (startStr != null && endStr != null) " ($startStr-$endStr)" else ""
+        val clock = config.resolveBlockClock(b)?.let { (start, end) -> " ($start-$end)" }.orEmpty()
         val unitRange = if (b.startUnit == b.endUnit) "第 ${b.startUnit + 1} 大节" else "第 ${b.startUnit + 1}-${b.endUnit + 1} 大节"
         "$dayStr $unitRange$clock"
     }
@@ -1440,8 +1456,8 @@ private fun CustomTimeInputs(
     onStartTimeChange: (String) -> Unit,
     endTime: String,
     onEndTimeChange: (String) -> Unit,
-    periodCount: Int,
     config: ScheduleConfig,
+    days: Set<Int>,
     selectedStartUnit: Int,
     selectedEndUnit: Int,
     onUnitRangeChange: (Int, Int) -> Unit,
@@ -1449,6 +1465,8 @@ private fun CustomTimeInputs(
     var pickStartClock by remember { mutableStateOf(false) }
     var pickEndClock by remember { mutableStateOf(false) }
     val span = (selectedEndUnit - selectedStartUnit).coerceAtLeast(0)
+    val times = days.ifEmpty { setOf(0) }.map(config::periodsFor)
+    val periodCount = times.minOf { it.size }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -1459,7 +1477,13 @@ private fun CustomTimeInputs(
             ) { Text("按课表节次") }
             SegmentedButton(
                 selected = useCustomTime,
-                onClick = { onUseCustomTimeChange(true) },
+                onClick = {
+                    if (!useCustomTime && selectedEndUnit < periodCount) {
+                        onStartTimeChange(times.first()[selectedStartUnit].start)
+                        onEndTimeChange(times.first()[selectedEndUnit].end)
+                    }
+                    onUseCustomTimeChange(true)
+                },
                 shape = SegmentedButtonDefaults.itemShape(1, 2),
             ) { Text("自定义时间") }
         }
@@ -1468,7 +1492,7 @@ private fun CustomTimeInputs(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (u in 0 until periodCount) {
                     val selected = u in selectedStartUnit..selectedEndUnit
-                    val timeHint = config.periods.getOrNull(u)?.start?.let { " $it" }.orEmpty()
+                    val timeHint = times.map { it[u].start }.distinct().singleOrNull()?.let { " $it" }.orEmpty()
                     FilterChip(
                         selected = selected,
                         onClick = {
@@ -1477,6 +1501,16 @@ private fun CustomTimeInputs(
                         },
                         label = { Text("第${u + 1}节$timeHint") },
                     )
+                }
+            }
+            if (selectedEndUnit >= periodCount) {
+                Text("所选星期没有该节次，请重新选择", color = MaterialTheme.colorScheme.error)
+            } else {
+                days.sorted().groupBy { day ->
+                    val periods = config.periodsFor(day)
+                    "${periods[selectedStartUnit].start}–${periods[selectedEndUnit].end}"
+                }.forEach { (time, matchingDays) ->
+                    Text(matchingDays.joinToString("、") { DAY_NAMES[it] } + "  $time", style = MaterialTheme.typography.bodySmall)
                 }
             }
             Text(
@@ -1624,18 +1658,20 @@ private fun CustomCourseDialog(
         )
     }
     var selectedDaySingle by remember { mutableIntStateOf((editing?.day ?: 0).coerceIn(0, 6)) }
+    val targetDays = if (editing == null) selectedDays else setOf(selectedDaySingle)
+    val initialPeriods = config.periodsFor(editing?.day ?: create?.initialDay ?: 0)
     var useCustomTime by remember { mutableStateOf(editing?.hasCustomTime == true) }
     var startTime by remember {
         mutableStateOf(
             editing?.customStartTime?.takeIf { it.isNotBlank() }
-                ?: config.periods.getOrNull(initStartUnit)?.start
+                ?: initialPeriods.getOrNull(initStartUnit)?.start
                 ?: "08:00"
         )
     }
     var endTime by remember {
         mutableStateOf(
             editing?.customEndTime?.takeIf { it.isNotBlank() }
-                ?: config.periods.getOrNull(initEndUnit)?.end
+                ?: initialPeriods.getOrNull(initEndUnit)?.end
                 ?: "09:35"
         )
     }
@@ -1653,7 +1689,8 @@ private fun CustomCourseDialog(
     val eMin = normEnd?.let { ScheduleConfig.parseMinutes(it) }
     val timeValid = !useCustomTime || (normStart != null && normEnd != null && sMin != null && eMin != null && sMin < eMin)
     val dayValid = if (editing != null) selectedDaySingle in 0..6 else selectedDays.isNotEmpty()
-    val canSave = courseName.trim().isNotBlank() && selectedWeeks.isNotEmpty() && dayValid && timeValid
+    val canSave = courseName.trim().isNotBlank() && selectedWeeks.isNotEmpty() && dayValid && timeValid &&
+        (useCustomTime || targetDays.all { endUnit in config.periodsFor(it).indices })
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1718,7 +1755,7 @@ private fun CustomCourseDialog(
                     onStartTimeChange = { startTime = it },
                     endTime = endTime,
                     onEndTimeChange = { endTime = it },
-                    periodCount = periodCount,
+                    days = targetDays,
                     config = config,
                     selectedStartUnit = startUnit,
                     selectedEndUnit = endUnit,
@@ -1744,14 +1781,15 @@ private fun CustomCourseDialog(
                     val cleanName = courseName.trim()
                     val cleanRoom = room.trim()
                     val cleanTeachers = teachers.trim()
-                    val (finalStartUnit, finalEndUnit) = if (useCustomTime) {
-                        CourseAdjustmentEngine.inferUnitRangeFromClock(normStart!!, normEnd!!, config)
+                    fun rangeFor(day: Int) = if (useCustomTime) {
+                        CourseAdjustmentEngine.inferUnitRangeFromClock(normStart!!, normEnd!!, config, day)
                     } else {
                         startUnit to endUnit
                     }
                     val customStart = if (useCustomTime) normStart!! else ""
                     val customEnd = if (useCustomTime) normEnd!! else ""
                     if (editing != null) {
+                        val (finalStartUnit, finalEndUnit) = rangeFor(selectedDaySingle)
                         onConfirm(
                             listOf(
                                 editing.copy(
@@ -1770,6 +1808,7 @@ private fun CustomCourseDialog(
                     } else {
                         val now = System.currentTimeMillis()
                         val list = selectedDays.sorted().mapIndexed { index, d ->
+                            val (finalStartUnit, finalEndUnit) = rangeFor(d)
                             CustomCourse(
                                 id = UUID.randomUUID().toString(),
                                 courseName = cleanName,
@@ -1844,14 +1883,14 @@ private fun CourseAdjustDialog(
     var customStartInput by remember {
         mutableStateOf(
             b.customStartTime?.takeIf { it.isNotBlank() }
-                ?: config.periods.getOrNull(targetStart)?.start
+                ?: config.periodsFor(targetDay).getOrNull(targetStart)?.start
                 ?: "08:00"
         )
     }
     var customEndInput by remember {
         mutableStateOf(
             b.customEndTime?.takeIf { it.isNotBlank() }
-                ?: config.periods.getOrNull(targetEnd)?.end
+                ?: config.periodsFor(targetDay).getOrNull(targetEnd)?.end
                 ?: "09:35"
         )
     }
@@ -1870,12 +1909,17 @@ private fun CourseAdjustDialog(
     val customTimeValid = !useCustomTime || (normStart != null && normEnd != null && sMin != null && eMin != null && sMin < eMin)
 
     val (effStart, effEnd) = if (useCustomTime && normStart != null && normEnd != null && sMin != null && eMin != null && sMin < eMin) {
-        CourseAdjustmentEngine.inferUnitRangeFromClock(normStart, normEnd, config)
+        CourseAdjustmentEngine.inferUnitRangeFromClock(normStart, normEnd, config, targetDay)
     } else {
         targetStart to targetEnd
     }
 
-    val conflicts = remember(effectiveTargetWeek, targetDay, effStart, effEnd, allBlocks, adjustments, holidays, overrides, termStart, autoSkipHoliday, action) {
+    val proposed = b.copy(
+        day = targetDay, startUnit = effStart, endUnit = effEnd,
+        customStartTime = normStart.takeIf { useCustomTime },
+        customEndTime = normEnd.takeIf { useCustomTime },
+    )
+    val conflicts = remember(effectiveTargetWeek, proposed, config, allBlocks, adjustments, holidays, overrides, termStart, autoSkipHoliday, action) {
         if (action == AdjustmentAction.CANCEL) {
             emptyList()
         } else {
@@ -1892,7 +1936,7 @@ private fun CourseAdjustDialog(
                 adjustments = adjustments,
             ).blocks
             dayBlocks.filter { other ->
-                other.startUnit <= effEnd && effStart <= other.endUnit &&
+                config.overlaps(proposed, other) &&
                     !(other.day == b.day && other.startUnit == b.startUnit && other.endUnit == b.endUnit &&
                         other.activity.courseName == a.courseName && other.activity.lessonNo == a.lessonNo)
             }
@@ -1933,7 +1977,7 @@ private fun CourseAdjustDialog(
         effectiveTargetWeek == req.week &&
         targetDay == b.day
     val canSave = !noChange &&
-        (action == AdjustmentAction.CANCEL || customTimeValid) &&
+        (action == AdjustmentAction.CANCEL || (customTimeValid && (useCustomTime || targetEnd in config.periodsFor(targetDay).indices))) &&
         (scope != AdjustmentScope.CUSTOM_WEEKS || customWeeks.isNotEmpty())
 
     AlertDialog(
@@ -2054,7 +2098,7 @@ private fun CourseAdjustDialog(
                         onStartTimeChange = { customStartInput = it },
                         endTime = customEndInput,
                         onEndTimeChange = { customEndInput = it },
-                        periodCount = periodCount,
+                        days = setOf(targetDay),
                         config = config,
                         selectedStartUnit = targetStart,
                         selectedEndUnit = targetEnd,

@@ -21,6 +21,7 @@ import com.zccc.yu.jwc.data.EvaluationTarget
 import com.zccc.yu.jwc.data.ExamBatch
 import com.zccc.yu.jwc.data.GradeHistory
 import com.zccc.yu.jwc.data.HolidayDay
+import com.zccc.yu.jwc.data.PeriodTime
 import com.zccc.yu.jwc.data.RequestLog
 import com.zccc.yu.jwc.data.ScheduleConfig
 import com.zccc.yu.jwc.data.Semester
@@ -44,7 +45,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -157,7 +161,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val showWeekend: StateFlow<Boolean> = _showWeekend.asStateFlow()
 
     private val _scheduleConfig = MutableStateFlow(prefs.scheduleConfig)
-    val scheduleConfig: StateFlow<ScheduleConfig> = _scheduleConfig.asStateFlow()
+    val scheduleConfig = combine(_scheduleConfig, app.schedules.document, semesters, semesterId) { local, school, list, id ->
+        val semester = list?.semesters?.firstOrNull { it.id == id }
+        local.copy(week = school.weekFor(semester))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, _scheduleConfig.value.copy(week = app.schedules.document.value.week))
 
     private val _liveNotifyEnabled = MutableStateFlow(prefs.liveNotifyEnabled)
     val liveNotifyEnabled: StateFlow<Boolean> = _liveNotifyEnabled.asStateFlow()
@@ -422,6 +429,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             fromCache(course, "course_$id", EamsParser::parseCourseTable)
             if (course.value.data != null) offerWeekSetup(id)
             loadFromCacheForSemester(id)
+            if (prefs.liveNotifyEnabled) LiveClassNotifier.refreshFromCache(app)
             if (course.value.data == null) {
                 semesterFetch = viewModelScope.launch { loadCourse() }
             }
@@ -530,6 +538,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         restore.start(
             timetable = {
                 val saved = sid?.let { cached("course_$it", EamsParser::parseCourseTable) }
+                _semesters.value = cached(KEY_SEMESTERS, EamsParser::parseSemesters).data
                 readHolidays()
                 if (sid != null && _semesterId.value == sid && saved != null) {
                     course.value = saved
@@ -537,7 +546,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             },
             accountData = {
-                _semesters.value = cached(KEY_SEMESTERS, EamsParser::parseSemesters).data
                 fromCache(history, KEY_HISTORY, EamsParser::parseGradeHistory)
                 fromCache(profile, KEY_PROFILE) { EamsParser.parseKeyValues(it) }
                 fromCache(plan, KEY_PLAN) { EamsParser.parseKeyValues(it, "table.infoTable") }
@@ -1114,6 +1122,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowWeekend(show: Boolean) {
         prefs.showWeekend = show
         _showWeekend.value = show
+    }
+
+    fun refreshSchoolSchedule() {
+        viewModelScope.launch {
+            if (app.schedules.refresh() && prefs.liveNotifyEnabled) {
+                LiveClassNotifier.refreshFromCache(app)
+            }
+        }
+    }
+
+    fun setPeriod(day: Int, period: PeriodTime) {
+        updateScheduleConfig(scheduleConfig.value.withPeriod(day, period))
+    }
+
+    fun resetDayPeriods(day: Int) {
+        val config = scheduleConfig.value
+        updateScheduleConfig(config.copy(overrides = config.overrides - day))
     }
 
     fun updateScheduleConfig(config: ScheduleConfig) {

@@ -6,6 +6,7 @@ import com.zccc.yu.jwc.data.CurriculumRepository
 import com.zccc.yu.jwc.data.HolidayStore
 import com.zccc.yu.jwc.data.Prefs
 import com.zccc.yu.jwc.data.RawCache
+import com.zccc.yu.jwc.data.ScheduleRepository
 import com.zccc.yu.jwc.net.EamsClient
 import com.zccc.yu.jwc.update.AppUpdater
 
@@ -14,6 +15,7 @@ class App : Application() {
     val cache by lazy { RawCache(this) }
     val creds by lazy { CredentialStore(this) }
     lateinit var prefs: Prefs private set
+    val schedules by lazy { ScheduleRepository.create(this) }
     val holidays by lazy { HolidayStore(this) }
     val updater by lazy { AppUpdater() }
     val curricula by lazy { CurriculumRepository(this) }
