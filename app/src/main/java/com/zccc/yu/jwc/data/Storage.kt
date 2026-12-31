@@ -86,10 +86,6 @@ class Prefs(context: Context) {
         get() = sp.getLong("ignoredUpdateVersionCode", 0L)
         set(v) = sp.edit().putLong("ignoredUpdateVersionCode", v).apply()
 
-    var lastUpdateCheckAt: Long
-        get() = sp.getLong("lastUpdateCheckAt", 0L)
-        set(v) = sp.edit().putLong("lastUpdateCheckAt", v).apply()
-
     var dismissedNoticeId: String?
         get() = sp.getString("dismissedNoticeId", null)
         set(v) = sp.edit().putString("dismissedNoticeId", v).apply()

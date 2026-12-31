@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        vm.refreshSchoolSchedule()
+        vm.refreshOnForeground()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,11 +91,6 @@ private fun MainRoot(vm: AppViewModel) {
     var showHolidaySettings by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val ctx = LocalContext.current
-
-    LaunchedEffect(Unit) {
-        vm.awaitTimetable()
-        vm.checkForUpdates(manual = false)
-    }
 
     LaunchedEffect(updateState.statusMessage) {
         updateState.statusMessage?.let { msg ->

@@ -27,7 +27,6 @@ data class UpdateInfo(
 object UpdateLogic {
     const val PRIMARY_MANIFEST_URL = "https://upd.yujwc.zichenccc.cn/update.json"
     const val FALLBACK_MANIFEST_URL = "https://yujwc.zichenccc.cn/update.json"
-    const val CHECK_COOLDOWN_MS = 12L * 3600L * 1000L
 
     private const val HEX_CHARS = "0123456789abcdef"
 

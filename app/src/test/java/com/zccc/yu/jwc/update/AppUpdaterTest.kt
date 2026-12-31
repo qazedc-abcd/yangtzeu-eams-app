@@ -1,11 +1,33 @@
 package com.zccc.yu.jwc.update
 
+import com.zccc.yu.jwc.net.CloudJson
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppUpdaterTest {
+    @Test
+    fun versionChecksSkipOfflineAndReadFreshManifestOnEachReturn() = runBlocking {
+        var online = false
+        var version = 36
+        val calls = mutableListOf<String>()
+        val updater = AppUpdater(CloudJson({ online }) { url ->
+            calls += url
+            if (url == UpdateLogic.PRIMARY_MANIFEST_URL) "<html>bad response</html>"
+            else """{"versionCode":$version,"versionName":"v$version","apkUrl":"https://example.org/app.apk"}"""
+        })
+        assertTrue(updater.fetchUpdateInfo().isFailure)
+        assertTrue(calls.isEmpty())
+        online = true
+        assertEquals(36L, updater.fetchUpdateInfo().getOrThrow().versionCode)
+        version++
+        assertEquals(37L, updater.fetchUpdateInfo().getOrThrow().versionCode)
+        val attempt = listOf(UpdateLogic.PRIMARY_MANIFEST_URL, UpdateLogic.FALLBACK_MANIFEST_URL)
+        assertEquals(attempt + attempt, calls)
+    }
+
 
     private fun sampleInfo(
         versionCode: Long = 30L,

@@ -1,11 +1,11 @@
 {
-  "versionCode": 36,
-  "versionName": "1.0.2",
-  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v1.0.2-release.apk",
-  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v1.0.2/yangtzeu-eams-v1.0.2-release.apk",
-  "sha256": "b7dae740513087c138f5b6f8e6782e0af4824bdb7bacf9e261d18605e8e991a3",
-  "sizeBytes": 2114225,
-  "releaseNotes": "新增按星期独立更新的云端作息，打开应用或回到前台时自动刷新，离线可用。每天显示六大节，适配 2026–2027 学年第 2 学期周四晚课，课表、调课和提醒同步更新。",
+  "versionCode": 37,
+  "versionName": "1.0.3",
+  "apkUrl": "https://upd.yujwc.zichenccc.cn/apk/yangtzeu-eams-v1.0.3-release.apk",
+  "fallbackUrl": "https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/download/v1.0.3/yangtzeu-eams-v1.0.3-release.apk",
+  "sha256": "059fb4e1f5ad2fabfe596ed388e848f99dc80a96802fc109e89ea388165df9a5",
+  "sizeBytes": 2114223,
+  "releaseNotes": "取消自动检查更新的 12 小时冷却。每次打开应用或回到前台时，同时检查新版本、公告和作息。离线时自动跳过，主站请求失败时切换到备用站。",
   "forceUpdate": false,
   "minSupportedVersionCode": 0,
   "notice": {

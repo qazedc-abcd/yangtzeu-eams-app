@@ -53,6 +53,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class Load<T>(
@@ -555,7 +557,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    suspend fun awaitTimetable() { restore.awaitTimetable() }
     suspend fun awaitAccountCache() { restore.awaitAccount() }
     suspend fun awaitSemesterCache() { restore.awaitSemester() }
 
@@ -950,71 +951,76 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------------ app updates & cloud notice
 
+    private val updateCheckLock = Mutex()
+
     fun checkForUpdates(manual: Boolean) {
-        val current = _updateState.value
-        if (current.checking || current.downloading) return
-        if (!manual && System.currentTimeMillis() - prefs.lastUpdateCheckAt < UpdateLogic.CHECK_COOLDOWN_MS) {
-            return
-        }
+        if (manual && (_updateState.value.checking || _updateState.value.downloading)) return
         viewModelScope.launch {
-            _updateState.update {
-                it.copy(
-                    checking = true,
-                    statusMessage = if (manual) null else it.statusMessage,
-                )
-            }
-            try {
-                updater.fetchUpdateInfo().fold(
-                    onSuccess = { info ->
-                        prefs.lastUpdateCheckAt = System.currentTimeMillis()
-                        val notice = info.notice?.takeIf {
-                            it.message.isNotBlank() && it.id != prefs.dismissedNoticeId
-                        }
-                        val shouldPrompt = UpdateLogic.shouldPromptUpdate(
-                            currentVersionCode = currentVersionCode,
-                            ignoredVersionCode = prefs.ignoredUpdateVersionCode,
-                            info = info,
-                            manual = manual,
-                        )
-                        _updateState.update { state ->
-                            val nextNotice = notice ?: state.activeNotice
-                            if (shouldPrompt) {
-                                state.copy(
-                                    checking = false,
-                                    available = info,
-                                    forced = UpdateLogic.isForced(currentVersionCode, info),
-                                    error = null,
-                                    downloadedApkPath = null,
-                                    downloadedBytes = 0L,
-                                    totalBytes = 0L,
-                                    statusMessage = null,
-                                    activeNotice = nextNotice,
-                                )
-                            } else {
-                                state.copy(
-                                    checking = false,
-                                    statusMessage = if (manual) "当前已是最新版本 v$currentVersionName" else state.statusMessage,
-                                    activeNotice = nextNotice,
-                                )
-                            }
-                        }
-                    },
-                    onFailure = { err ->
-                        _updateState.update { state ->
+            updateCheckLock.withLock { runUpdateCheck(manual) }
+        }
+    }
+
+    private suspend fun runUpdateCheck(manual: Boolean) {
+        _updateState.update {
+            it.copy(
+                checking = true,
+                statusMessage = if (manual) null else it.statusMessage,
+            )
+        }
+        try {
+            updater.fetchUpdateInfo().fold(
+                onSuccess = { info ->
+                    val notice = info.notice?.takeIf {
+                        it.message.isNotBlank() && it.id != prefs.dismissedNoticeId
+                    }
+                    val shouldPrompt = UpdateLogic.shouldPromptUpdate(
+                        currentVersionCode = currentVersionCode,
+                        ignoredVersionCode = prefs.ignoredUpdateVersionCode,
+                        info = info,
+                        manual = manual,
+                    )
+                    _updateState.update { state ->
+                        val sameApk = state.available?.let {
+                            it.versionCode == info.versionCode && it.sha256 == info.sha256
+                        } == true
+                        if (state.downloading) {
+                            state.copy(checking = false, activeNotice = notice)
+                        } else if (shouldPrompt) {
                             state.copy(
                                 checking = false,
-                                statusMessage = if (manual) {
-                                    "检查更新失败：${err.message ?: err.javaClass.simpleName}"
-                                } else {
-                                    state.statusMessage
-                                },
+                                available = info,
+                                forced = UpdateLogic.isForced(currentVersionCode, info),
+                                error = state.error.takeIf { sameApk },
+                                downloadedApkPath = state.downloadedApkPath.takeIf { sameApk },
+                                downloadedBytes = if (sameApk) state.downloadedBytes else 0L,
+                                totalBytes = if (sameApk) state.totalBytes else 0L,
+                                statusMessage = null,
+                                activeNotice = notice,
+                            )
+                        } else {
+                            state.copy(
+                                checking = false,
+                                statusMessage = if (manual) "当前已是最新版本 v$currentVersionName" else state.statusMessage,
+                                activeNotice = notice,
                             )
                         }
-                    },
-                )
-            } finally {
-                _updateState.update { if (it.checking) it.copy(checking = false) else it }
-            }
+                    }
+                },
+                onFailure = { err ->
+                    _updateState.update { state ->
+                        state.copy(
+                            checking = false,
+                            statusMessage = if (manual) {
+                                "检查更新失败：${err.message ?: err.javaClass.simpleName}"
+                            } else {
+                                state.statusMessage
+                            },
+                        )
+                    }
+                },
+            )
+        } finally {
+            _updateState.update { if (it.checking) it.copy(checking = false) else it }
         }
     }
 
@@ -1124,7 +1130,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _showWeekend.value = show
     }
 
-    fun refreshSchoolSchedule() {
+    fun refreshOnForeground() {
+        checkForUpdates(manual = false)
         viewModelScope.launch {
             if (app.schedules.refresh() && prefs.liveNotifyEnabled) {
                 LiveClassNotifier.refreshFromCache(app)

@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Target%20SDK-36%20(Android%2016)-4285F4" alt="Target SDK 36" />
   <img src="https://img.shields.io/badge/Kotlin-2.2.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.20" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-00897B" alt="Jetpack Compose Material 3" />
-  <img src="https://img.shields.io/badge/Version-1.0.2-orange" alt="Version 1.0.2" />
+  <img src="https://img.shields.io/badge/Version-1.0.3-orange" alt="Version 1.0.3" />
   <img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" />
 </p>
 
@@ -20,10 +20,10 @@
 **长大教务（YangtzeU EAMS）** 采用 **Kotlin + Jetpack Compose** 原生开发，结合 **Material 3（三套配色，适配系统深色模式）** 与简洁圆角卡片设计，针对长江大学校园网 / 深信服 aTrust 与老版树维教务系统做了深度适配。
 
 - **应用包名**：`com.zccc.yu.jwc`
-- **当前版本**：`1.0.2`（`versionCode = 36`）
+- **当前版本**：`1.0.3`（`versionCode = 37`）
 - **系统支持**：Android 8.0（API 26）及以上，针对 Android 16（API 36）适配实时动态通知
 - **GitHub 仓库**：[qazedc-abcd/yangtzeu-eams-app](https://github.com/qazedc-abcd/yangtzeu-eams-app)
-- **安装包下载**：[GitHub Releases (v1.0.2)](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v1.0.2) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
+- **安装包下载**：[GitHub Releases (v1.0.3)](https://github.com/qazedc-abcd/yangtzeu-eams-app/releases/tag/v1.0.3) ｜ [中国移动云盘分享页](https://yun.139.com/shareweb/#/w/i/2zwSfp4Eb22ug)
 - **项目介绍页**：[https://yujwc.zichenccc.cn/](https://yujwc.zichenccc.cn/)（[GitHub Pages](https://qazedc-abcd.github.io/yangtzeu-eams-app/)）
 
 ---
@@ -90,7 +90,7 @@
 - 发布时保留 `schema` 为 1，每次修改都增大整数 `revision`，回滚也用更大的版本号。将相同的 `schedule.json` 放到 [主站](https://upd.yujwc.zichenccc.cn/schedule.json) 和 [备用站](https://yujwc.zichenccc.cn/schedule.json) 的根目录，与 `update.json` 同级。建议为此文件配置 `Cache-Control: no-cache`，避免 CDN 长期缓存。已安装支持此功能的客户端无需重新发版。
 
 ### 8. 云端检查更新与远程公告
-- **主备双节点检查更新**：支持主备双节点云端检查更新（主节点不可用时自动回退至 GitHub Pages 备用清单），同时支持云端公告展示与已读状态记录。
+- **主备双节点检查更新**：应用每次启动或从后台回到前台时，同时检查新版本、云端公告和作息。离线时自动跳过，主站请求失败时切换至 GitHub Pages 备用站。设置中仍可手动检查更新。
 - **SHA-256 校验与应用内安装**：应用内下载新版 APK 时展示下载进度，下载完成后强制校验 `SHA-256` 摘要，校验通过后通过 `FileProvider` 一键调起系统安装器。
 
 ---

@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import com.zccc.yu.jwc.net.CloudJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -19,7 +20,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-class AppUpdater {
+class AppUpdater(private val cloud: CloudJson) {
     // Dedicated HTTP client without WebViewCookieJar so EAMS/aTrust cookies are never leaked.
     private val http by lazy {
         OkHttpClient.Builder()
@@ -47,38 +48,7 @@ class AppUpdater {
         return pi.versionName.orEmpty()
     }
 
-    suspend fun fetchUpdateInfo(): Result<UpdateInfo> = withContext(Dispatchers.IO) {
-        val manifestUrls = listOf(
-            UpdateLogic.PRIMARY_MANIFEST_URL,
-            UpdateLogic.FALLBACK_MANIFEST_URL,
-        ).filter { UpdateLogic.isValidHttpsUrl(it) }
-
-        var lastError: Throwable? = null
-        for (url in manifestUrls) {
-            ensureActive()
-            try {
-                val request = Request.Builder()
-                    .url(url)
-                    .header("Cache-Control", "no-cache")
-                    .get()
-                    .build()
-
-                val bodyText = http.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("HTTP ${response.code}")
-                    }
-                    response.body?.string() ?: throw IOException("Empty response body")
-                }
-
-                return@withContext Result.success(parseManifest(bodyText))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                lastError = t
-            }
-        }
-        Result.failure(lastError ?: IOException("No valid HTTPS manifest URL"))
-    }
+    suspend fun fetchUpdateInfo(): Result<UpdateInfo> = cloud.fetch("update.json", ::parseManifest)
 
     suspend fun downloadApk(
         context: Context,

@@ -1,6 +1,7 @@
 package com.zccc.yu.jwc.data
 
 import com.zccc.yu.jwc.notify.LiveClassNotifier
+import com.zccc.yu.jwc.net.CloudJson
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -101,11 +102,11 @@ class ScheduleDocumentTest {
         var cached: String? = null
         val calls = mutableListOf<String>()
         var response = raw.replace("\"revision\": 1", "\"revision\": 2").replace("18:20", "18:25")
-        val repo = ScheduleRepository(null, { online }, { url ->
+        val repo = ScheduleRepository(null, CloudJson({ online }) { url ->
             calls.add(url)
             if (url.startsWith("https://upd.")) error("unreachable")
             response
-        }, { cached = it })
+        }) { cached = it }
         assertFalse(repo.refresh())
         assertTrue(calls.isEmpty())
         online = true
